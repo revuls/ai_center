@@ -139,17 +139,6 @@ async function readMultiline(prompt) {
 }
 
 /* ---------------- LLM providers ---------------- */
-function runProc(bin, args, opts, input) {
-  return new Promise((resolve, reject) => {
-    const p = spawn(bin, args, Object.assign({ stdio: [input !== undefined ? 'pipe' : 'ignore', 'pipe', 'pipe'] }, opts));
-    if (input !== undefined) p.stdin.end(input);
-    let out = ''; let err = '';
-    p.stdout.on('data', (d) => { out += d; if (flags.verbose) process.stdout.write(c.dim(String(d))); });
-    p.stderr.on('data', (d) => { err += d; });
-    p.on('error', (e) => reject(e.code === 'ENOENT' ? new Error(`«${bin}» not found in PATH`) : e));
-    p.on('close', (code) => code === 0 ? resolve(out.trim()) : reject(new Error(`${bin} exited with code ${code}: ${err.slice(-600)}`)));
-  });
-}
 /* ---------------- agent CLIs (your subscription, no API billing) ---------------- */
 /** Copilot CLI, Claude Code and Codex in non-interactive mode, signed in with the user's own account. */
 const AGENT_CLIS = {
@@ -185,7 +174,8 @@ function agentInvocation(kind, { system, prompt, model, allowAll, extra }) {
   } else if (kind === 'claude') {
     if (Buffer.byteLength(full) > 100000) { const f = viaFile(full); args.push('-p', f.msg, '--add-dir', tmp); }
     else { args.push('-p', prompt); if (system) args.push('--append-system-prompt', system); }
-    args.push('--output-format', 'text');
+    // stream-json: one JSON event per line (tool calls, messages, final result) so progress can be shown live
+    args.push('--output-format', 'stream-json', '--verbose');
     // dontAsk: anything that would need approval is denied (reading is fine) · acceptEdits + Bash: edits and commands
     if (allowAll) args.push('--permission-mode', 'acceptEdits', '--allowedTools', 'Bash');
     else args.push('--permission-mode', 'dontAsk');
@@ -198,6 +188,75 @@ function agentInvocation(kind, { system, prompt, model, allowAll, extra }) {
   if (extra && extra.length) args.push(...extra);
   if (kind === 'codex') args.push('-');
   return { bin: AGENT_CLIS[kind].bin(), args, input, env: agentEnv(kind), cleanup: () => { if (tmp) fs.rmSync(tmp, { recursive: true, force: true }); } };
+}
+/* ---------------- live agent output ---------------- */
+const clip = (t, n) => { t = String(t == null ? '' : t).replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
+/** One-line summary of a tool call (Bash command, file path, pattern…). */
+function toolSummary(name, input) {
+  const i = input || {};
+  const arg = i.command || i.file_path || i.path || i.pattern || i.url || i.query || i.description || i.prompt || '';
+  return clip(name + (arg ? ': ' + arg : ''), 160);
+}
+/** Turns one Claude Code stream-json event into progress events; returns the final result when it is the result event. */
+function claudeEvent(o, emit) {
+  if (o.type === 'system' && o.subtype === 'init') emit({ type: 'log', kind: 'info', text: `session started · model ${o.model || '?'} · ${o.permissionMode || ''}` });
+  else if (o.type === 'assistant' && o.message) {
+    (o.message.content || []).forEach((b) => {
+      if (b.type === 'tool_use') emit({ type: 'log', kind: 'tool', text: toolSummary(b.name, b.input) });
+      else if (b.type === 'text' && b.text.trim()) emit({ type: 'log', kind: 'text', text: clip(b.text, 300) });
+      else if (b.type === 'thinking') emit({ type: 'log', kind: 'think', text: 'thinking…' });
+    });
+  } else if (o.type === 'user' && o.message && Array.isArray(o.message.content)) {
+    o.message.content.forEach((b) => { if (b.type === 'tool_result' && b.is_error) emit({ type: 'log', kind: 'warn', text: clip(typeof b.content === 'string' ? b.content : JSON.stringify(b.content), 240) }); });
+  } else if (o.type === 'result') {
+    (o.permission_denials || []).forEach((d) => emit({ type: 'log', kind: 'warn', text: 'permission denied · ' + toolSummary(d.tool_name, d.tool_input) }));
+    emit({ type: 'log', kind: 'info', text: `finished · ${o.num_turns || '?'} turns · ${((o.duration_ms || 0) / 1000).toFixed(1)}s` });
+    return { result: o.is_error ? null : String(o.result || ''), error: o.is_error ? String(o.result || o.subtype || 'error') : null };
+  }
+  return null;
+}
+/**
+ * Spawns an agent CLI and reports progress through onEvent({ type: 'log', kind, text }) while it works.
+ * Claude Code: parsed stream-json · Copilot/Codex: their stderr progress lines (stdout is the answer).
+ * Returns { promise, kill }.
+ */
+function runAgent(kind, inv, { cwd, onEvent }) {
+  const emit = (e) => { try { onEvent && onEvent(e); } catch (x) { /* listener gone */ } };
+  let p;
+  const promise = new Promise((resolve, reject) => {
+    p = spawn(inv.bin, inv.args, { cwd, env: inv.env, stdio: [inv.input !== undefined ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
+    if (inv.input !== undefined) p.stdin.end(inv.input);
+    let out = ''; let err = ''; let final = null;
+    const lines = (stream, fn) => { let buf = ''; stream.on('data', (d) => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { fn(buf.slice(0, i)); buf = buf.slice(i + 1); } }); stream.on('end', () => { if (buf) fn(buf); }); };
+    if (kind === 'claude') {
+      lines(p.stdout, (l) => {
+        if (!l.trim()) return;
+        let o; try { o = JSON.parse(l); } catch (e) { out += l + '\n'; return; }
+        const r = claudeEvent(o, emit); if (r) final = r;
+      });
+    } else {
+      lines(p.stdout, (l) => { out += l + '\n'; });
+    }
+    lines(p.stderr, (l) => { err += l + '\n'; if (err.length > 20000) err = err.slice(-10000); if (l.trim()) emit({ type: 'log', kind: kind === 'claude' ? 'warn' : 'info', text: clip(l, 300) }); });
+    p.on('error', (e) => reject(e.code === 'ENOENT' ? new Error(`«${inv.bin}» not found in PATH. Install it: ${AGENT_CLIS[kind].install}`) : e));
+    p.on('close', (code, signal) => {
+      const answer = final ? final.result : out.trim();
+      if (final && final.error) return reject(new Error(`${AGENT_CLIS[kind].label} failed: ${final.error}`));
+      if (code === 0 && answer && answer.trim()) return resolve(answer.trim());
+      reject(new Error(`${AGENT_CLIS[kind].label} ${signal ? 'was stopped (' + signal + ')' : code === 0 ? 'returned an empty answer' : 'exited with code ' + code}: ${(err || out).slice(-800)}`));
+    });
+  });
+  return { promise, kill: () => { if (p && p.exitCode === null) p.kill('SIGTERM'); } };
+}
+/** Prints agent progress in the terminal: "  · 0:42 🔧 Bash: npm test". */
+function logAgentEvent(t0) {
+  const ico = { tool: '🔧', text: '💬', think: '💭', warn: '⚠', info: '·' };
+  return (e) => {
+    if (e.type !== 'log') return;
+    const s = Math.floor((Date.now() - t0) / 1000);
+    const line = `  ${c.dim(Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'))} ${ico[e.kind] || '·'} ${e.text}`;
+    console.log(e.kind === 'warn' ? c.y(line) : e.kind === 'tool' ? line : c.dim(line));
+  };
 }
 const AGENTIC_NOTE = '\n\n---\nYou are working inside the current repository and can use your tools (read/edit files, run commands). When you finish this step, answer with the complete step deliverable in Markdown.';
 function makeLLM(provider, runDir) {
@@ -246,7 +305,8 @@ function makeLLM(provider, runDir) {
         const envArgs = process.env[{ copilot: 'AIC_COPILOT_ARGS', claude: 'AIC_CLAUDE_ARGS', codex: 'AIC_CODEX_ARGS' }[kind]];
         const inv = agentInvocation(kind, { system: composed.system, prompt: composed.user + AGENTIC_NOTE, model,
           allowAll: envArgs === undefined, extra: envArgs ? envArgs.split(/\s+/).filter(Boolean) : [] });
-        try { return await runProc(inv.bin, inv.args, { cwd: flags.cwd ? path.resolve(flags.cwd) : process.cwd(), env: inv.env }, inv.input); }
+        const run = runAgent(kind, inv, { cwd: flags.cwd ? path.resolve(flags.cwd) : process.cwd(), onEvent: logAgentEvent(Date.now()) });
+        try { return await run.promise; }
         finally { inv.cleanup(); }
       }
       case 'github': die('GitHub Models was retired by GitHub on 2026-07-30. Use --provider copilot (your Copilot plan gives access to GPT and Claude models).');
@@ -286,7 +346,6 @@ ${c.b('Usage')}  node cli/aic.mjs <command> [options]
 
 ${c.b('Global options')}
   --lib <dir>    Library folder (default ./library)
-  --verbose      Show agent output in real time
 
 ${c.b('Examples')}
   node cli/aic.mjs export copilot --out ../my-repo
@@ -501,20 +560,22 @@ function serve() {
         const inv = agentInvocation(kind, { system: body.system ? String(body.system) : '', prompt: String(body.prompt), model: body.model ? String(body.model) : '', allowAll: !!body.allowAllTools });
         const t0 = Date.now();
         console.log(c.m('◆') + ' ' + c.b(String(body.title || 'step')) + c.dim(` · ${AGENT_CLIS[kind].label} in ${cwd}${body.allowAllTools ? ' · all tools allowed' : ''}`));
-        const p = spawn(inv.bin, inv.args, { cwd, env: inv.env, stdio: [inv.input !== undefined ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
-        if (inv.input !== undefined) p.stdin.end(inv.input);
-        let out = ''; let err = ''; let done = false;
-        p.stdout.on('data', (d) => { out += d; if (flags.verbose) process.stdout.write(c.dim(String(d))); });
-        p.stderr.on('data', (d) => { err += d; });
-        res.on('close', () => { if (!done) { p.kill('SIGTERM'); console.log(c.y('  ⏹ cancelled by the app')); } });
-        p.on('error', (e) => { done = true; inv.cleanup(); json(res, 500, { error: e.code === 'ENOENT' ? `«${inv.bin}» not found. Install it: ${AGENT_CLIS[kind].install}` : e.message }); });
-        p.on('close', (code) => {
-          if (done) return;
+        const termLog = logAgentEvent(t0);
+        const stream = !!body.stream;
+        const run = runAgent(kind, inv, { cwd, onEvent: (e) => { termLog(e); if (stream && !res.writableEnded) res.write(JSON.stringify(e) + '\n'); } });
+        // stream: NDJSON events ({type:'log'}…) and a final {type:'done', output} or {type:'error', error}
+        if (stream) res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
+        let done = false;
+        res.on('close', () => { if (!done) { run.kill(); console.log(c.y('  ⏹ cancelled by the app')); } });
+        const finish = (ok, payload) => {
           done = true; inv.cleanup();
           const secs = ((Date.now() - t0) / 1000).toFixed(1);
-          if (code === 0 && out.trim()) { console.log(c.g('  ✔') + c.dim(` ${secs}s`)); json(res, 200, { output: out.trim() }); }
-          else { console.log(c.r(`  ✖ exit ${code}`)); json(res, 502, { error: `${AGENT_CLIS[kind].label} ${code === 0 ? 'returned an empty answer' : 'exited with code ' + code}: ${(err || out).slice(-800)}` }); }
-        });
+          console.log(ok ? c.g('  ✔') + c.dim(` ${secs}s`) : c.r('  ✖ ') + c.dim(clip(payload, 200)));
+          if (stream) res.end(JSON.stringify(ok ? { type: 'done', output: payload } : { type: 'error', error: payload }) + '\n');
+          else if (ok) json(res, 200, { output: payload });
+          else json(res, 502, { error: payload });
+        };
+        run.promise.then((out) => finish(true, out), (e) => finish(false, e.message));
         return;
       }
       return json(res, 404, { error: 'Not found' });

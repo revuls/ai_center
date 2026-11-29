@@ -44,17 +44,39 @@
     return st;
   }
   V.bridgeStatus = bridgeStatus;
-  async function callLLM(cfg, composed, signal) {
+  /**
+   * Calls a model. Agent CLIs stream NDJSON progress from the bridge: each {type:'log', kind, text}
+   * goes to onEvent while the agent works, then {type:'done', output} or {type:'error', error}.
+   */
+  async function callLLM(cfg, composed, signal, onEvent) {
     const p = cfg.provider;
     if (AGENT_ENGINES[p]) {
       const E = AGENT_ENGINES[p];
       const r = await fetch('/api/agent', {
         method: 'POST', signal, headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ cli: E.cli, title: composed.title, system: composed.system, prompt: composed.user + (cfg.allowAllTools ? AGENTIC_NOTE : ''), cwd: cfg.cwd || undefined, model: cfg.model || undefined, allowAllTools: !!cfg.allowAllTools })
+        body: JSON.stringify({ cli: E.cli, title: composed.title, system: composed.system, prompt: composed.user + (cfg.allowAllTools ? AGENTIC_NOTE : ''), cwd: cfg.cwd || undefined, model: cfg.model || undefined, allowAllTools: !!cfg.allowAllTools, stream: true })
       }).catch((e) => { if (e.name === 'AbortError') throw e; throw new Error(E.name + ' bridge not reachable: start the app with `node cli/aic.mjs serve`'); });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(d.error || 'HTTP ' + r.status);
-      return d.output;
+      if (!r.ok || !String(r.headers.get('content-type') || '').includes('ndjson')) {
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.error || 'HTTP ' + r.status);
+        return d.output; // older bridge without streaming
+      }
+      const reader = r.body.getReader(); const dec = new TextDecoder();
+      let buf = ''; let end = null;
+      const handle = (line) => {
+        if (!line.trim()) return;
+        let ev; try { ev = JSON.parse(line); } catch (e) { return; }
+        if (ev.type === 'done' || ev.type === 'error') end = ev;
+        else if (onEvent) { try { onEvent(ev); } catch (e) { /* UI gone */ } }
+      };
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (value) { buf += dec.decode(value, { stream: true }); let i; while ((i = buf.indexOf('\n')) >= 0) { handle(buf.slice(0, i)); buf = buf.slice(i + 1); } }
+        if (done) { handle(buf); break; }
+      }
+      if (!end) throw new Error(E.name + ': the bridge closed the connection without an answer');
+      if (end.type === 'error') throw new Error(end.error);
+      return end.output;
     }
     if (p === 'anthropic') {
       const r = await fetch('https://api.anthropic.com/v1/messages', {
@@ -286,9 +308,27 @@
             setTimeout(() => out.focus(), 30);
             return waitUser();
           }
-          const panel = h('div', { class: 'card card-pad' }, h('div', { class: 'row' }, h('span', { class: 'spinner' }), h('b', null, composed.title), h('span', { class: 'muted small' }, AGENT_ENGINES[cfg.provider] ? ' · ' + AGENT_ENGINES[cfg.provider].name + ' working…' : ' · calling ' + cfg.provider + '…')), h('div', { style: { marginTop: '10px' } }, promptBox(composed)));
+          const E = AGENT_ENGINES[cfg.provider];
+          const clock = h('span', { class: 'muted small mono' });
+          const log = E ? h('div', { class: 'agent-log' }, h('div', { class: 'al-line info' }, h('span', { class: 'al-t' }, '0:00'), h('span', null, '·'), h('span', null, 'Starting ' + E.name + '…'))) : null;
+          const panel = h('div', { class: 'card card-pad' }, h('div', { class: 'row' }, h('span', { class: 'spinner' }), h('b', null, composed.title), h('span', { class: 'muted small' }, E ? ' · ' + E.name + ' working…' : ' · calling ' + cfg.provider + '…'), h('div', { class: 'grow' }), clock),
+            log ? h('div', { style: { marginTop: '10px' } }, h('div', { class: 'lbl small muted', style: { marginBottom: '4px' } }, 'Live activity'), log) : null,
+            h('div', { style: { marginTop: '10px' } }, promptBox(composed)));
           setPanel(panel);
-          return callLLM(cfg, composed, ctrl.signal);
+          const t0 = Date.now(); let last = t0;
+          const fmt = (ms) => { const x = Math.floor(ms / 1000); return Math.floor(x / 60) + ':' + String(x % 60).padStart(2, '0'); };
+          const tick = () => { const idle = Date.now() - last; clock.textContent = '⏱ ' + fmt(Date.now() - t0) + (E && idle > 30000 ? ' · no activity for ' + fmt(idle) : ''); clock.style.color = E && idle > 120000 ? 'var(--warn)' : ''; };
+          tick(); const timer = setInterval(tick, 1000);
+          const ICO = { tool: '🔧', text: '💬', think: '💭', warn: '⚠', info: '·' };
+          const onEvent = (ev) => {
+            if (ev.type !== 'log' || !log) return;
+            last = Date.now();
+            const atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 8;
+            log.append(h('div', { class: 'al-line ' + (ev.kind || 'info') }, h('span', { class: 'al-t' }, fmt(last - t0)), h('span', null, ICO[ev.kind] || '·'), h('span', null, ev.text)));
+            while (log.childNodes.length > 500) log.firstChild.remove();
+            if (atEnd) log.scrollTop = log.scrollHeight;
+          };
+          return callLLM(cfg, composed, ctrl.signal, onEvent).finally(() => clearInterval(timer));
         },
         human: async ({ node, context, step }) => {
           if (autoApprove && cfg.provider !== 'manual') return { approved: true, notes: 'Approved automatically' };

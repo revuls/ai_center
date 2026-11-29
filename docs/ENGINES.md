@@ -206,6 +206,7 @@ node cli/aic.mjs run meeting-to-actions --input meeting="…" --provider ollama 
 | "Working folder not found" | The `--cwd` path does not exist. Use the real path of your repository. |
 | An error about login or authentication | Sign in again: `copilot` → `/login`, `claude` → `/login`, or `codex login`. |
 | Answers stop with a limit or quota message | You reached your plan's usage limit. Wait for it to reset or switch engine. |
+| A step seems stuck | Look at **Live activity** in the step (and the `serve` terminal): each tool call, message and warning appears as it happens, with the time since the last activity. Claude Code shows every tool call; Copilot CLI and Codex show the progress lines they print. Use **Stop** to cancel the step. |
 | Ollama: connection refused | Ollama is not running. Open the Ollama app, or run `ollama serve`. |
 | Ollama: very slow | Use a smaller model such as `llama3.2`, and close other heavy apps. |
 
