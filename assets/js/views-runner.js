@@ -252,12 +252,14 @@
         const doneIds = new Set((liveRun ? liveRun.steps : []).map((s) => s.nodeId));
         (liveRun ? liveRun.steps : []).forEach((s, i) => timeline.append(h('div', { class: 'tl-step ' + s.status + (viewing === i ? ' cur' : ''), onclick: () => { viewing = i; drawTimeline(); showStep(s); } },
           h('span', { class: 'tl-dot' }, s.status === 'done' ? '✓' : s.status === 'error' ? '!' : i + 1),
-          h('div', { class: 'grow' }, h('div', { style: { fontWeight: 600, fontSize: '13px' } }, s.title, s.attempt > 1 ? ` (×${s.attempt})` : ''), h('div', { class: 'muted small' }, (C.NODE_TYPES[s.type] || {}).label, s.decision ? ' · ' + s.decision : '')))));
+          h('div', { class: 'grow' }, h('div', { style: { fontWeight: 600, fontSize: '13px' } }, s.title, s.attempt > 1 ? ` (×${s.attempt})` : ''), h('div', { class: 'muted small' }, (C.NODE_TYPES[s.type] || {}).label, s.decision ? ' · ' + s.decision : '', s.durationMs != null ? ' · ⏱ ' + C.fmtDuration(s.durationMs) : '')))));
         order.filter((n) => !doneIds.has(n.id)).forEach((n) => timeline.append(h('div', { class: 'tl-step skipped' }, h('span', { class: 'tl-dot' }, '·'), h('div', { class: 'grow muted', style: { fontSize: '13px' } }, n.title || C.nodeLabel(S.lib, n)))));
       };
       const showStep = (s) => {
         main.innerHTML = '';
         main.append(h('div', { class: 'card card-pad' }, h('div', { class: 'row', style: { marginBottom: '10px' } }, h('h3', { style: { margin: 0 } }, s.title), h('div', { class: 'grow' }), h('span', { class: 'chip' }, s.status), btn('Back to current step', () => { viewing = null; drawTimeline(); if (currentPanel) { main.innerHTML = ''; main.append(currentPanel); } }, { cls: 'sm ghost' })),
+          s.durationMs != null ? h('div', { class: 'muted small', style: { marginBottom: '8px' } }, '⏱ ', C.fmtDuration(s.durationMs)) : null,
+          stepLog(liveRun, s),
           s.prompt ? promptBox(s.prompt) : null,
           s.files && s.files.length ? h('div', { style: { marginTop: '12px' } }, h('div', { class: 'lbl small muted' }, '📄 Files'), filesList(s.files)) : null,
           s.output ? h('div', { style: { marginTop: '12px' } }, h('div', { class: 'lbl small muted' }, 'Output'), h('div', { class: 'md card card-pad', html: md(s.output) })) : null));
@@ -270,12 +272,15 @@
         return new Promise((resolve, reject) => { pending = { resolve, reject }; }).finally(() => { pending = null; setState('running'); });
       };
 
+      // Saves the run (with its activity log) to the browser history while it is going, so a closed tab keeps the log
+      let lastSave = 0;
+      const checkpoint = (run) => { if (Date.now() - lastSave < 2000) return; lastSave = Date.now(); S.idb.putRun(JSON.parse(JSON.stringify(run))); };
       const hooks = {
         readFiles: workspace ? (patterns) => AIC.readLocalFiles(workspace, patterns) : undefined,
         signal: ctrl.signal,
         onEvent: (type, d, run) => {
           liveRun = run;
-          if (type === 'step:start' || type === 'step:done' || type === 'step:error') drawTimeline();
+          if (type === 'step:start' || type === 'step:done' || type === 'step:error') { drawTimeline(); checkpoint(run); }
           if (type === 'warn') toast(d.message);
         },
         llm: async (composed, info) => {
@@ -322,6 +327,7 @@
           const ICO = { tool: '🔧', text: '💬', think: '💭', warn: '⚠', info: '·' };
           const onEvent = (ev) => {
             if (ev.type !== 'log' || !log) return;
+            if (info.log) info.log(ev);
             last = Date.now();
             const atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 8;
             log.append(h('div', { class: 'al-line ' + (ev.kind || 'info') }, h('span', { class: 'al-t' }, fmt(last - t0)), h('span', null, ICO[ev.kind] || '·'), h('span', null, ev.text)));
@@ -380,11 +386,23 @@
           where ? h('span', { class: 'chip st-stable' }, '💾 ' + where) : h('span', { class: 'chip' }, 'Saved in the browser history'),
           btn('Copy', () => copy(report), { cls: 'sm', icon: 'copy' }),
           btn('REPORT.md', () => download(run.id + '-REPORT.md', report), { cls: 'sm', icon: 'download' }),
-          btn('run.json', () => download(run.id + '.run.json', JSON.stringify(run, null, 2), 'application/json'), { cls: 'sm', icon: 'download' })),
+          btn('run.json', () => download(run.id + '.run.json', JSON.stringify(run, null, 2), 'application/json'), { cls: 'sm', icon: 'download' }),
+          btn('activity.log', () => download(run.id + '-activity.log', C.runLogText(run) + '\n'), { cls: 'sm', icon: 'download' })),
         h('div', { class: 'md', html: md(report) })));
     }
     // No cleanup: a started run keeps going in the background when you navigate away.
   };
+
+  /** Activity log lines of one step (from run.log), for the step detail view. */
+  function stepLog(run, s) {
+    if (!run || !run.log) return null;
+    const i = run.steps.indexOf(s);
+    const lines = run.log.filter((e) => e.step === i);
+    if (!lines.length) return null;
+    const ICO = { tool: '🔧', text: '💬', think: '💭', warn: '⚠', info: '·', error: '✖', done: '', step: '', human: '' };
+    return h('div', { style: { marginBottom: '12px' } }, h('div', { class: 'lbl small muted', style: { marginBottom: '4px' } }, 'Activity log'),
+      h('div', { class: 'agent-log' }, ...lines.map((e) => h('div', { class: 'al-line ' + e.kind }, h('span', { class: 'al-t' }, C.fmtOffset(e.ms)), h('span', null, ICO[e.kind] != null ? ICO[e.kind] : '·'), h('span', null, e.text)))));
+  }
 
   /* ---------- output files ---------- */
   function filesList(files) {
@@ -451,10 +469,10 @@
       runs = (runs || []).sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)));
       hist.innerHTML = '';
       if (!runs.length) { hist.append(h('div', { class: 'empty' }, h('div', { class: 'e-ico' }, '🗒'), 'No runs yet.')); return; }
-      hist.append(h('table', { class: 'list-table' }, h('thead', null, h('tr', null, h('th', null, 'Workflow'), h('th', null, 'Status'), h('th', null, 'Steps'), h('th', null, 'When'), h('th', null, ''))),
+      hist.append(h('table', { class: 'list-table' }, h('thead', null, h('tr', null, h('th', null, 'Workflow'), h('th', null, 'Status'), h('th', null, 'Steps'), h('th', null, 'Duration'), h('th', null, 'When'), h('th', null, ''))),
         h('tbody', null, ...runs.map((r) => h('tr', { onclick: () => showRun(r) },
           h('td', null, h('b', null, r.workflowName)), h('td', null, h('span', { class: 'chip ' + (r.status === 'completed' ? 'st-stable' : r.status === 'error' ? 'st-deprecated' : 'st-draft') }, r.status)),
-          h('td', null, r.steps.length), h('td', { class: 'muted small' }, timeAgo(r.startedAt)),
+          h('td', null, r.steps.length), h('td', { class: 'muted small' }, r.durationMs != null ? C.fmtDuration(r.durationMs) : r.finishedAt ? C.fmtDuration(Date.parse(r.finishedAt) - Date.parse(r.startedAt)) : '—'), h('td', { class: 'muted small' }, timeAgo(r.startedAt)),
           h('td', null, h('button', { class: 'btn ghost icon sm', title: 'Remove from history', onclick: async (e) => { e.stopPropagation(); if (await confirmDialog('Remove this run from the browser history?')) { await S.idb.delRun(r.id); AIC.app.route(); } } }, icon('trash', 14))))))));
     });
   };
@@ -463,7 +481,7 @@
     const report = C.runReport(r, wf);
     modal({
       title: r.workflowName, titleIcon: '📄', size: 'wide', body: h('div', { class: 'md', html: md(report) }),
-      foot: (close) => [btn('Download REPORT.md', () => download(r.id + '-REPORT.md', report), { icon: 'download' }), btn('Copy', () => copy(report), { icon: 'copy' }), btn('Close', () => close(), { cls: 'primary' })]
+      foot: (close) => [r.log && r.log.length ? btn('Download activity.log', () => download(r.id + '-activity.log', C.runLogText(r) + '\n'), { icon: 'download' }) : null, btn('Download REPORT.md', () => download(r.id + '-REPORT.md', report), { icon: 'download' }), btn('Copy', () => copy(report), { icon: 'copy' }), btn('Close', () => close(), { cls: 'primary' })]
     });
   }
 })();

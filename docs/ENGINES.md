@@ -207,6 +207,7 @@ node cli/aic.mjs run meeting-to-actions --input meeting="…" --provider ollama 
 | An error about login or authentication | Sign in again: `copilot` → `/login`, `claude` → `/login`, or `codex login`. |
 | Answers stop with a limit or quota message | You reached your plan's usage limit. Wait for it to reset or switch engine. |
 | A step seems stuck | Look at **Live activity** in the step (and the `serve` terminal): each tool call, message and warning appears as it happens, with the time since the last activity. Claude Code shows every tool call; Copilot CLI and Codex show the progress lines they print. Use **Stop** to cancel the step. |
+| I want to know what happened and how long it took | Every run keeps a timed **activity log** (step starts/ends, agent tool calls, reviews, errors) and the duration of each step. In the app: Runs → open a run → **Download activity.log**, or the **Timeline** and **Activity log** sections of the report. With the CLI: `runs/<run>/activity.log`, written as the run goes (it survives a run you had to kill). |
 | Ollama: connection refused | Ollama is not running. Open the Ollama app, or run `ollama serve`. |
 | Ollama: very slow | Use a smaller model such as `llama3.2`, and close other heavy apps. |
 

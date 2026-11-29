@@ -1094,14 +1094,45 @@
     const label = (e) => norm(e.label || (nodesById[e.to] && nodesById[e.to].title) || e.to);
     return edges.find((e) => label(e) === first) || edges.find((e) => first.startsWith(label(e))) || edges.find((e) => first.includes(label(e))) || null;
   }
+  const MAX_RUN_LOG = 5000;
+  /** 75400 → "1m 15s" · 3723000 → "1h 2m 3s" · 900 → "0.9s". */
+  function fmtDuration(ms) {
+    if (ms == null || isNaN(ms)) return '—';
+    if (ms < 10000) return (ms / 1000).toFixed(1) + 's';
+    const x = Math.round(ms / 1000); const hh = Math.floor(x / 3600); const mm = Math.floor((x % 3600) / 60); const ss = x % 60;
+    return (hh ? hh + 'h ' : '') + (hh || mm ? mm + 'm ' : '') + ss + 's';
+  }
+  /** "+12:05" style offset from the run start. */
+  function fmtOffset(ms) { const x = Math.floor((ms || 0) / 1000); const hh = Math.floor(x / 3600); const mm = Math.floor((x % 3600) / 60); return (hh ? hh + ':' + String(mm).padStart(2, '0') : String(mm)) + ':' + String(x % 60).padStart(2, '0'); }
+  const LOG_ICONS = { run: '■', step: '▶', done: '✔', error: '✖', warn: '⚠', human: '🧑', tool: '🔧', text: '💬', think: '💭', info: '·' };
+  /** Plain-text activity log of a run, one line per event: "18:04:12    +0:42  [2]  🔧 Bash: npm test" (local time, offset, step). */
+  function runLogText(run) {
+    return (run.log || []).map((e) => {
+      const ico = LOG_ICONS[e.kind] || '·';
+      const text = /^[▶✔✖⚠🧑■→]/u.test(e.text) ? e.text : ico + ' ' + e.text;
+      const clock = e.t ? new Date(e.t).toTimeString().slice(0, 8) : '';
+      return `${clock}  ${('+' + fmtOffset(e.ms)).padStart(7)}  ${e.step != null ? ('[' + (e.step + 1) + ']').padEnd(5) : '     '}${text}`;
+    }).join('\n');
+  }
   async function runWorkflow(lib, wf, inputs, hooks) {
     hooks = hooks || {};
     const run = {
       format: 'ai-center-run', id: new Date().toISOString().replace(/[:.]/g, '-') + '-' + wf.id,
       workflow: wf.id, workflowName: wf.name, startedAt: new Date().toISOString(),
-      inputs: inputs || {}, status: 'running', steps: [], results: {}, feedback: {}, final: ''
+      inputs: inputs || {}, status: 'running', steps: [], results: {}, feedback: {}, final: '', log: []
     };
-    const emit = (t, d) => { try { hooks.onEvent && hooks.onEvent(t, d, run); } catch (e) { /* ignore */ } };
+    const t0 = Date.now();
+    const emit = (t, d) => { try { hooks.onEvent && hooks.onEvent(t, d, run); } catch (e) { /* ignore */ } if (t === 'warn') log('warn', d.message); };
+    /** Timed activity log of the run: { t: ISO time, ms: since start, kind, text, step: index in run.steps }. */
+    const log = (kind, text, stepIdx) => {
+      const e = { t: new Date().toISOString(), ms: Date.now() - t0, kind, text: String(text == null ? '' : text) };
+      const si = stepIdx === undefined ? run.steps.length - 1 : stepIdx;
+      if (si >= 0) e.step = si;
+      if (run.log.length >= MAX_RUN_LOG) { if (run.log.length === MAX_RUN_LOG) run.log.push({ t: e.t, ms: e.ms, kind: 'warn', text: `Log truncated at ${MAX_RUN_LOG} entries` }); return; }
+      run.log.push(e);
+      try { hooks.onEvent && hooks.onEvent('log', e, run); } catch (x) { /* ignore */ }
+    };
+    const finishStep = (step) => { step.finishedAt = new Date().toISOString(); step.durationMs = Date.parse(step.finishedAt) - Date.parse(step.startedAt); };
     const { out, inc } = wfMaps(wf);
     const back = backEdges(wf);
     const nodes = Object.fromEntries((wf.nodes || []).map((n) => [n.id, n]));
@@ -1119,6 +1150,7 @@
     };
     const maxVisits = hooks.maxVisits || 5;
     let guard = 0;
+    log('run', `▶ Run started · ${wf.name}`, -1);
     emit('run:start', run);
     while (queue.length) {
       if (hooks.signal && hooks.signal.aborted) { run.status = 'cancelled'; break; }
@@ -1136,7 +1168,9 @@
       if (visits[id] > maxVisits) { emit('warn', { message: `«${node.title || id}» exceeded ${maxVisits} iterations; skipped.` }); continue; }
       const step = { nodeId: id, type: node.type, title: node.title || nodeLabel(lib, node), attempt: visits[id], status: 'running', startedAt: new Date().toISOString() };
       run.steps.push(step);
+      log('step', `▶ ${step.title}${step.attempt > 1 ? ' (attempt ' + step.attempt + ')' : ''}`);
       emit('step:start', step);
+      const stepLog = (ev) => log(ev.kind || 'info', ev.text, run.steps.indexOf(step));
       let next = out[id];
       try {
         if (node.type === 'start') {
@@ -1148,6 +1182,7 @@
           const res = hooks.human ? await hooks.human({ node, run, step, context, edges: out[id] }) : { approved: true, notes: 'Approved automatically' };
           step.decision = res.approved ? 'approved' : 'changes requested';
           step.notes = res.notes || '';
+          log('human', `🧑 ${step.decision}${step.notes ? ': ' + step.notes : ''}`);
           step.output = res.output || (res.approved ? `✅ Approved. ${res.notes || ''}`.trim() : `🔁 Changes requested: ${res.notes || ''}`);
           const rejects = out[id].filter((e) => isReject(e.label));
           if (res.approved) next = out[id].filter((e) => !isReject(e.label));
@@ -1159,18 +1194,19 @@
           const options = out[id].map((e) => e.label || (nodes[e.to] && nodes[e.to].title) || e.to);
           const composed = composeStep(lib, wf, node, run, { options, contextFiles: await loadContext(node, step) });
           step.prompt = composed;
-          const answer = hooks.llm ? await hooks.llm(composed, { node, step, run, kind: 'condition', options }) : '';
+          const answer = hooks.llm ? await hooks.llm(composed, { node, step, run, kind: 'condition', options, log: stepLog }) : '';
           step.output = answer;
           let chosen = matchOption(answer, out[id], nodes);
           if (!chosen && hooks.choose && out[id].length > 1) chosen = await hooks.choose({ node, edges: out[id], answer, options });
           if (!chosen) chosen = out[id][0];
           next = chosen ? [chosen] : [];
           step.decision = chosen ? (chosen.label || (nodes[chosen.to] && nodes[chosen.to].title)) : '';
+          log('info', '→ ' + (step.decision || 'no option'));
         } else if (node.type === 'end') {
           if ((node.instructions || hooks.llmOnEnd) && hooks.llm) {
             const composed = composeStep(lib, wf, Object.assign({}, node, { context: 'all' }), run, { contextFiles: await loadContext(node, step) });
             step.prompt = composed;
-            step.output = await hooks.llm(composed, { node, step, run, kind: 'end' });
+            step.output = await hooks.llm(composed, { node, step, run, kind: 'end', log: stepLog });
           } else {
             step.output = run.steps.filter((s) => s.type === 'step' && s.output).map((s) => `## ${s.title}\n\n${s.output}`).join('\n\n');
             step.auto = true; // just the step outputs joined: the report does not repeat it
@@ -1180,7 +1216,7 @@
           const composed = composeStep(lib, wf, node, run, { contextFiles: await loadContext(node, step) });
           step.prompt = composed;
           if (!hooks.llm) throw new Error('No execution engine configured');
-          step.output = await hooks.llm(composed, { node, step, run, kind: 'step' });
+          step.output = await hooks.llm(composed, { node, step, run, kind: 'step', log: stepLog });
           delete run.feedback[id];
         }
         step.status = 'done';
@@ -1188,10 +1224,12 @@
         step.status = 'error'; step.error = e && e.message ? e.message : String(e);
         run.status = (e && e.name === 'AbortError') ? 'cancelled' : 'error';
         run.error = step.error;
+        finishStep(step);
+        log(run.status === 'cancelled' ? 'warn' : 'error', `✖ ${step.title} · ${run.status === 'cancelled' ? 'stopped' : step.error} · ${fmtDuration(step.durationMs)}`);
         emit('step:error', step);
         break;
       }
-      step.finishedAt = new Date().toISOString();
+      finishStep(step);
       if ((node.type === 'step' || (node.type === 'end' && step.prompt)) && step.output) {
         const ex = extractFiles(step.output);
         const expected = step.prompt && step.prompt.files ? step.prompt.files.map(safeRelPath).filter(Boolean) : [];
@@ -1203,11 +1241,14 @@
       }
       run.results[id] = { output: step.output, title: step.title, key: node.outputKey || '', files: (step.files || []).map((f) => f.path) };
       done.add(id);
+      log('done', `✔ ${step.title} · ${fmtDuration(step.durationMs)}${step.files ? ' · ' + step.files.length + ' file(s)' : ''}`);
       emit('step:done', step);
       next.forEach((e) => { if (!queue.includes(e.to)) queue.push(e.to); });
     }
     if (run.status === 'running') run.status = 'completed';
     run.finishedAt = new Date().toISOString();
+    run.durationMs = Date.parse(run.finishedAt) - Date.parse(run.startedAt);
+    log('run', `■ Run ${run.status} · ${fmtDuration(run.durationMs)}`, -1);
     emit('run:done', run);
     return run;
   }
@@ -1219,7 +1260,8 @@
   }
   function runReport(run, wf) {
     const lines = [`# Run report · ${run.workflowName}`, '',
-      `- **Status**: ${run.status}`, `- **Started**: ${run.startedAt}`, `- **Finished**: ${run.finishedAt || '—'}`, ''];
+      `- **Status**: ${run.status}`, `- **Started**: ${run.startedAt}`, `- **Finished**: ${run.finishedAt || '—'}`,
+      `- **Duration**: ${fmtDuration(run.durationMs != null ? run.durationMs : (run.finishedAt ? Date.parse(run.finishedAt) - Date.parse(run.startedAt) : null))}`, ''];
     const ins = Object.keys(run.inputs || {});
     if (ins.length) { lines.push('## Inputs', ''); ins.forEach((k) => lines.push(`- **${k}**: ${inputText(run.inputs[k])}`)); lines.push(''); }
     // An End step without its own prompt only joins the step outputs (older runs have no `auto` flag)
@@ -1251,6 +1293,13 @@
       lines.push('');
     }
     if (hasFinal) lines.push('## Final result', '', demote(String(run.final).trim(), 2), '');
+    if (run.steps.some((s) => s.startedAt)) {
+      lines.push('## Timeline', '', '| # | Step | Status | Started | Duration |', '|---|---|---|---|---|');
+      const start = Date.parse(run.startedAt);
+      run.steps.forEach((s, i) => lines.push(`| ${i + 1} | ${String(s.title).replace(/\|/g, '\\|')}${s.attempt > 1 ? ` (×${s.attempt})` : ''} | ${s.status} | +${fmtOffset(Date.parse(s.startedAt) - start)} | ${fmtDuration(s.durationMs != null ? s.durationMs : (s.finishedAt ? Date.parse(s.finishedAt) - Date.parse(s.startedAt) : null))} |`));
+      lines.push('');
+    }
+    if (run.log && run.log.length) lines.push('## Activity log', '', '<details><summary>' + run.log.length + ' events</summary>', '', '```text', runLogText(run).replace(/```/g, "'''"), '```', '', '</details>', '');
     return lines.join('\n');
   }
   /** Shifts Markdown headings so AI outputs nest under the report headings (min level `min + 1`). */
@@ -1843,7 +1892,7 @@
     libraryFromFiles, libraryToFiles, serializeBundle, parseBundle, sortItems, indexLib, usagesOf,
     extractVars, render, convertVars,
     parseLooseJson, wfMaps, startNodes, backEdges, linearize, autoLayout, reachable, isReject, nodeLabel,
-    resolveNode, composeStep, composeAgent, runWorkflow, runReport, runFiles,
+    resolveNode, composeStep, composeAgent, runWorkflow, runReport, runFiles, runLogText, fmtDuration, fmtOffset,
     safeRelPath, nodeFiles, extractFiles,
     RESOURCE_MAX_BYTES, isBinary, b64ToBytes, bytesToB64, contentFromBytes, contentToData, contentSize, isExecutable, skillResources,
     FILE_LIMITS, IGNORED_DIRS, isTextFile, isIgnoredPath, globToRegex, safePattern, matchPaths, limitFiles, formatFiles, fileValue, isFileValue, inputText, referencedNames, contextPatterns,

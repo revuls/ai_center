@@ -305,7 +305,8 @@ function makeLLM(provider, runDir) {
         const envArgs = process.env[{ copilot: 'AIC_COPILOT_ARGS', claude: 'AIC_CLAUDE_ARGS', codex: 'AIC_CODEX_ARGS' }[kind]];
         const inv = agentInvocation(kind, { system: composed.system, prompt: composed.user + AGENTIC_NOTE, model,
           allowAll: envArgs === undefined, extra: envArgs ? envArgs.split(/\s+/).filter(Boolean) : [] });
-        const run = runAgent(kind, inv, { cwd: flags.cwd ? path.resolve(flags.cwd) : process.cwd(), onEvent: logAgentEvent(Date.now()) });
+        const term = logAgentEvent(Date.now());
+        const run = runAgent(kind, inv, { cwd: flags.cwd ? path.resolve(flags.cwd) : process.cwd(), onEvent: (e) => { term(e); if (e.type === 'log' && info.log) info.log(e); } });
         try { return await run.promise; }
         finally { inv.cleanup(); }
       }
@@ -442,6 +443,10 @@ async function main() {
       });
       console.log(`\n${c.b('▶ ' + wf.name)} ${c.dim('· provider ' + provider + ' · ' + path.relative(process.cwd(), runDir))}`);
       let n = 0;
+      // activity.log is appended as the run goes, so it survives a hung or killed run
+      const logFile = path.join(runDir, 'activity.log');
+      let logged = 0;
+      const flushLog = (r) => { const lines = C.runLogText({ log: r.log.slice(logged) }); logged = r.log.length; if (lines) fs.appendFileSync(logFile, lines + '\n'); };
       const run = await C.runWorkflow(lib, wf, inputs, {
         llm: makeLLM(provider, runDir),
         readFiles: agentic && !flags['inline-context'] ? undefined : async (patterns) => {
@@ -464,11 +469,12 @@ async function main() {
           const k = parseInt(await ask(c.cy('Choose an option: ')), 10) - 1;
           return edges[k] || edges[0];
         },
-        onEvent: (type, d) => {
+        onEvent: (type, d, r) => {
+          if (type === 'log') flushLog(r);
           if (type === 'step:done') {
             n++;
             fs.writeFileSync(path.join(runDir, `${String(n).padStart(2, '0')}-${C.slugify(d.title)}.md`), `# ${d.title}\n\n${d.decision ? `> Decision: ${d.decision}\n\n` : ''}${d.output || ''}\n`);
-            console.log(`${c.g('  ✔')} ${d.title}${d.decision ? c.dim(' → ' + d.decision) : ''}`);
+            console.log(`${c.g('  ✔')} ${d.title}${d.decision ? c.dim(' → ' + d.decision) : ''}${c.dim(' · ' + C.fmtDuration(d.durationMs))}`);
             if (d.files) saveFiles(d.files);
             if (d.missingFiles) console.log(c.y('    ⚠ missing files: ' + d.missingFiles.join(', ')));
           }
@@ -480,7 +486,7 @@ async function main() {
       fs.writeFileSync(path.join(runDir, 'REPORT.md'), C.runReport(run, wf));
       const produced = C.runFiles(run);
       if (produced.length) console.log(`\n${c.b('📄 ' + produced.length + ' file(s)')} ${c.dim('→ ' + path.relative(process.cwd(), path.join(runDir, 'files')) + (writeTo ? ' and ' + (path.relative(process.cwd(), writeTo) || '.') : ''))}`);
-      console.log(`\n${run.status === 'completed' ? c.g('🎉 Completed') : c.r('⚠ ' + run.status + (run.error ? ': ' + run.error : ''))} · report: ${path.relative(process.cwd(), path.join(runDir, 'REPORT.md'))}`);
+      console.log(`\n${run.status === 'completed' ? c.g('🎉 Completed') : c.r('⚠ ' + run.status + (run.error ? ': ' + run.error : ''))} · ${C.fmtDuration(run.durationMs)} · report: ${path.relative(process.cwd(), path.join(runDir, 'REPORT.md'))}`);
       if (rl) rl.close();
       process.exit(run.status === 'completed' ? 0 : 1);
       break;
