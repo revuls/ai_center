@@ -38,6 +38,18 @@ tools: [search, fetch]
 
 Variables: `{{name}}` or `{{name: hint text}}`. Special ones: `{{selection}}` and `{{file}}` (→ `${selection}` / `${file}` in Copilot).
 
+### Generator templates (the prompts behind «Generate with AI»)
+
+Prompts tagged `ai-center-generator` are not exported to AI tools: they are the prompts the app sends when it creates items and workflows with AI. Edit them to change how everything is generated for the whole team. The body is `system`, then a line with only `---`, then `user`.
+
+| Id | Used by | Variables |
+|---|---|---|
+| `ai-center-generate-item` | «Generate / Improve with AI» on any item | `{{task}}`, `{{mode}}` (`create`/`improve`), `{{type}}`, `{{type_help}}`, `{{request}}`, `{{reference}}` (current version or a library example), `{{team_rules}}`, `{{output_format}}` |
+| `ai-center-generate-<type>` (optional) | Same, only for one type (`agent`, `skill`, `prompt`, `instruction`, `knowledge`, `mcp`); overrides the one above | Same |
+| `ai-center-design-workflow` | «Design with AI» for workflows | `{{goal}}`, `{{catalog}}` (agents, prompts, skills and knowledge by id), `{{team_rules}}`, `{{output_format}}` |
+
+`{{output_format}}` is the JSON contract the app parses: if you remove it, the app appends it at the end anyway. Deleting a template or marking it `deprecated` falls back to the built-in default. In the «Generate with AI» dialogs, **🔍 Prompt sent to the AI** shows the exact prompt and lets you edit it for a single run.
+
 ## 🤖 Agent · `agents/<id>.agent.md`
 
 | Field | Description |

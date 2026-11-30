@@ -6,7 +6,7 @@
 window.AIC_BUNDLE = {
  "format": "ai-center-bundle",
  "version": "1.0.0",
- "generatedAt": "2026-11-28T17:19:35.989Z",
+ "generatedAt": "2026-11-30T08:49:54.849Z",
  "files": [
   {
    "path": "ai-center.json",
@@ -75,6 +75,14 @@ window.AIC_BUNDLE = {
   {
    "path": "prompts/acceptance-criteria.prompt.md",
    "content": "---\nname: Acceptance criteria (Gherkin)\ndescription: Generates complete Gherkin acceptance criteria for a story, including edge and error cases.\nicon: ✅\nagent: product-owner\ntags: [product, qa]\naudience: [po, qa]\ntargets: [copilot, m365, any]\nstatus: stable\nversion: \"1.0.0\"\nauthor: AI Center\nupdated: 2026-10-24\n---\n\nWrite the acceptance criteria in **Gherkin** for this story:\n\n{{story: Paste the user story}}\n\nInclude:\n- Happy path.\n- Alternatives and business rules.\n- Errors and validations.\n- Edge cases (empty values, maximums, permissions).\n\nThen list the **open questions** the PO should resolve.\n"
+  },
+  {
+   "path": "prompts/ai-center-design-workflow.prompt.md",
+   "content": "---\nname: \"AI Center: design a workflow\"\ndescription: Prompt the app sends when you create a workflow with «Design with AI». Edit it to change how workflows are designed.\nicon: 🔀\ntags: [ai-center-generator]\naudience: [all]\nstatus: stable\n---\n\nYou design AI Center workflows. Answer only with JSON.\n\n---\n\nYou are an expert in designing processes with AI agents. Design a workflow for AI Center with this goal:\n\n\"\"\"{{goal}}\"\"\"\n\nPrefer these existing pieces (by id):\n\n{{catalog}}\n\nRules: include human reviews at critical points, decisions with labelled outputs, and use only existing ids (or leave the field empty).\n\n{{output_format}}\n"
+  },
+  {
+   "path": "prompts/ai-center-generate-item.prompt.md",
+   "content": "---\nname: \"AI Center: generate a library item\"\ndescription: Prompt the app sends when you click «Generate with AI» or «Improve with AI» on a prompt, agent, skill, instruction, knowledge or MCP item. Edit it to change how all items are generated.\nicon: ✨\ntags: [ai-center-generator]\naudience: [all]\nstatus: stable\n---\n\nYou are an expert in designing reusable AI assets for a team library called AI Center. You write clear, practical, production-quality content in English.\n\n{{team_rules}}\n\n---\n\n{{task}}\n\n**What a {{type}} is**: {{type_help}}\n\n**Request**:\n\"\"\"\n{{request}}\n\"\"\"\n\n{{reference}}\n\n{{output_format}}\n"
   },
   {
    "path": "prompts/analyze-bug.prompt.md",

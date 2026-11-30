@@ -822,41 +822,12 @@
     });
   }
   function aiDesign(start) {
-    const cat = (t) => S.all(t).map((i) => `- ${i.id}: ${i.name} — ${i.description}`).join('\n') || '- (none)';
     const desc = h('textarea', { rows: 4, placeholder: 'e.g. From a business idea to a reviewed PR: refine the story with the PO, design the solution, implement with tests, review and document.' });
     const out = h('textarea', { rows: 8, class: 'code', placeholder: 'Paste here the JSON returned by the AI…' });
-    const promptFor = () => `You are an expert in designing processes with AI agents. Design a workflow for AI Center with this goal:
-
-"""${desc.value || '(describe the process)'}"""
-
-Prefer these existing pieces (by id):
-
-## Agents
-${cat('agent')}
-
-## Prompts
-${cat('prompt')}
-
-## Skills
-${cat('skill')}
-
-## Knowledge
-${cat('knowledge')}
-
-Return ONLY valid JSON with this shape (no extra text):
-{
-  "name": "…", "description": "…", "icon": "🔀",
-  "inputs": [{"name": "snake_case", "label": "…", "description": "…", "required": true}],
-  "nodes": [
-    {"id": "start", "type": "start", "title": "Start"},
-    {"id": "n1", "type": "step", "title": "…", "agent": "<agent id>", "prompt": "<optional prompt id>", "skills": ["<id>"], "knowledge": ["<id>"], "instructions": "Use {{input}} and {{output_of_another_step}}", "deliverable": "…", "outputKey": "snake_case"},
-    {"id": "h1", "type": "human", "title": "Review of …", "instructions": "…"},
-    {"id": "c1", "type": "condition", "title": "…", "question": "…"},
-    {"id": "end", "type": "end", "title": "End", "deliverable": "…"}
-  ],
-  "edges": [{"from": "start", "to": "n1"}, {"from": "c1", "to": "n2", "label": "yes"}, {"from": "h1", "to": "n1", "label": "changes"}]
-}
-Rules: include human reviews at critical points, decisions with labelled outputs, and use only existing ids (or leave the field empty).`;
+    const preview = AIC.ai.promptPreview(() => AIC.ai.workflowPrompt(desc.value.trim()));
+    desc.addEventListener('input', () => preview.refresh());
+    /** Full text for manual copy: system + user. */
+    const promptFor = () => { const p = preview.get(); return `${p.system}\n\n---\n\n${p.user}`; };
     let accepted = false;
     let closeModal = null;
     /** Builds the workflow from the AI answer; returns an error message or undefined. */
@@ -877,14 +848,14 @@ Rules: include human reviews at critical points, decisions with labelled outputs
     const genStatus = h('div');
     let ctrl = null;
     const genBtn = btn('Generate with AI', async () => {
-      if (!desc.value.trim()) { toast('Describe the process first', 'err'); desc.focus(); return; }
+      if (!desc.value.trim() && !preview.isEdited()) { toast('Describe the process first', 'err'); desc.focus(); return; }
       if (cfg.provider === 'manual') { toast('Manual: copy the design prompt below and paste the answer', 'err'); return; }
       genBtn.disabled = true; ctrl = new AbortController();
       genStatus.innerHTML = '';
       genStatus.append(h('div', { class: 'callout small', style: { marginTop: '8px' } }, h('span', { class: 'spinner' }), h('div', null, 'Designing the workflow… this can take a minute.')));
       try {
-        const full = promptFor();
-        const text = await AIC.ai.callEngine(cfg, { title: 'Design workflow', system: 'You design AI Center workflows. Answer only with JSON.', user: full, full, agent: null, skills: [], files: [] }, ctrl.signal);
+        const p = preview.get();
+        const text = await AIC.ai.callEngine(cfg, { title: 'Design workflow', system: p.system, user: p.user, full: promptFor(), agent: null, skills: [], files: [] }, ctrl.signal);
         out.value = text || '';
         const err = createFrom(out.value);
         genStatus.innerHTML = '';
@@ -898,7 +869,7 @@ Rules: include human reviews at critical points, decisions with labelled outputs
       title: 'Design workflow with AI', titleIcon: '✨', size: 'wide',
       body: h('div', null,
         h('div', { class: 'steps-guide' },
-          h('div', { class: 'card' }, h('b', null, 'Describe the process'), desc),
+          h('div', { class: 'card' }, h('b', null, 'Describe the process'), desc, h('div', { style: { marginTop: '8px' } }, preview.el)),
           h('div', { class: 'card' }, h('b', null, 'Generate it with AI'),
             h('div', { style: { marginTop: '8px' } }, AIC.ai.enginePanel(cfg)),
             h('div', { class: 'row', style: { marginTop: '10px' } }, genBtn), genStatus,

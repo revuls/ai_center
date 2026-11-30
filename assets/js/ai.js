@@ -67,8 +67,10 @@
     const status = h('div');
     const manualBox = h('div', { class: 'hidden' });
     let ctrl = null;
+    const preview = promptPreview(() => opts.build(req.value.trim()));
+    req.addEventListener('input', () => preview.refresh());
     const composed = () => {
-      const p = opts.build(req.value.trim());
+      const p = preview.get();
       return { title: opts.title, system: p.system, user: p.user, full: `${p.system}\n\n---\n\n${p.user}`, agent: null, skills: [], files: [] };
     };
     const useAnswer = (text, close) => {
@@ -82,12 +84,13 @@
       body: h('div', { class: 'col', style: { gap: '12px' } },
         opts.intro ? h('div', { class: 'muted small' }, opts.intro) : null,
         h('div', { class: 'field', style: { margin: 0 } }, h('div', { class: 'lbl' }, opts.label || 'What do you need?'), req),
+        preview.el,
         h('div', { class: 'card card-pad' }, enginePanel(cfg)),
         manualBox, status),
       foot: (close) => [
         btn('Cancel', () => { if (ctrl) ctrl.abort(); close(); }, { cls: 'ghost' }),
         btn('Generate', async (e) => {
-          if (!req.value.trim()) { toast('Describe what you need', 'err'); req.focus(); return; }
+          if (!req.value.trim() && !preview.isEdited()) { toast('Describe what you need', 'err'); req.focus(); return; }
           const c = composed();
           if (cfg.provider === 'manual') {
             saveEngine(cfg);
@@ -118,6 +121,128 @@
     return m;
   }
 
+  /* ---------- generator templates (editable in the library) ---------- */
+  /**
+   * The prompts that create items and workflows are Prompt items tagged GENERATOR_TAG, so the team can
+   * read and edit them like any other prompt. The body is "system --- user" (first line that is only ---).
+   * If a template is missing or deprecated, the built-in default below is used.
+   */
+  const GENERATOR_TAG = 'ai-center-generator';
+  const DEFAULT_ITEM_TEMPLATE = `You are an expert in designing reusable AI assets for a team library called AI Center. You write clear, practical, production-quality content in English.
+
+{{team_rules}}
+
+---
+
+{{task}}
+
+**What a {{type}} is**: {{type_help}}
+
+**Request**:
+"""
+{{request}}
+"""
+
+{{reference}}
+
+{{output_format}}`;
+  const DEFAULT_WORKFLOW_TEMPLATE = `You design AI Center workflows. Answer only with JSON.
+
+---
+
+You are an expert in designing processes with AI agents. Design a workflow for AI Center with this goal:
+
+"""{{goal}}"""
+
+Prefer these existing pieces (by id):
+
+{{catalog}}
+
+Rules: include human reviews at critical points, decisions with labelled outputs, and use only existing ids (or leave the field empty).
+
+{{output_format}}`;
+  const itemTemplateIds = (type) => ['ai-center-generate-' + type, 'ai-center-generate-item'];
+  const WORKFLOW_TEMPLATE_IDS = ['ai-center-design-workflow'];
+  const teamRules = () => {
+    const globals = S.all('instruction').filter((i) => i.global).map((i) => i.body.trim()).join('\n\n');
+    return globals ? '# Team rules\n\n' + globals : '';
+  };
+  /** First library template found (not deprecated) among ids, or null. */
+  function findTemplate(ids) {
+    for (const id of ids) {
+      const it = S.get('prompt', id);
+      if (it && it.status !== 'deprecated' && String(it.body || '').trim()) return it;
+    }
+    return null;
+  }
+  /** Renders a generator template → { system, user, template } (template = library item used, or null). */
+  function renderTemplate(ids, fallback, ctx) {
+    const tpl = findTemplate(ids);
+    let body = tpl ? tpl.body : fallback;
+    // The output contract is what the app parses: keep it even if someone removes it from the template
+    if (ctx.output_format && !/\{\{\s*output_format\s*\}\}/.test(body)) body = body.replace(/\s*$/, '') + '\n\n{{output_format}}';
+    const fill = (t) => C.render(t, ctx, { fallback: (name, ph, m) => (Object.prototype.hasOwnProperty.call(ctx, name) ? '' : m) })
+      .replace(/\n{3,}/g, '\n\n').trim();
+    const parts = String(body).split(/^-{3,}[ \t]*$/m);
+    const system = parts.length > 1 ? fill(parts[0]) : '';
+    const user = fill(parts.length > 1 ? parts.slice(1).join('---') : parts[0]);
+    return { system: system || 'You are a helpful expert assistant.', user, template: tpl ? { id: tpl.id, name: tpl.name } : null };
+  }
+  function workflowPrompt(goal) {
+    const cat = (t) => S.all(t).filter((i) => !C.arr(i.tags).includes(GENERATOR_TAG)).map((i) => `- ${i.id}: ${i.name} — ${i.description}`).join('\n') || '- (none)';
+    const catalog = [['Agents', 'agent'], ['Prompts', 'prompt'], ['Skills', 'skill'], ['Knowledge', 'knowledge']].map(([l, t]) => `## ${l}\n${cat(t)}`).join('\n\n');
+    const output_format = `Return ONLY valid JSON with this shape (no extra text):
+{
+  "name": "…", "description": "…", "icon": "🔀",
+  "inputs": [{"name": "snake_case", "label": "…", "description": "…", "required": true}],
+  "nodes": [
+    {"id": "start", "type": "start", "title": "Start"},
+    {"id": "n1", "type": "step", "title": "…", "agent": "<agent id>", "prompt": "<optional prompt id>", "skills": ["<id>"], "knowledge": ["<id>"], "instructions": "Use {{input}} and {{output_of_another_step}}", "deliverable": "…", "outputKey": "snake_case"},
+    {"id": "h1", "type": "human", "title": "Review of …", "instructions": "…"},
+    {"id": "c1", "type": "condition", "title": "…", "question": "…"},
+    {"id": "end", "type": "end", "title": "End", "deliverable": "…"}
+  ],
+  "edges": [{"from": "start", "to": "n1"}, {"from": "c1", "to": "n2", "label": "yes"}, {"from": "h1", "to": "n1", "label": "changes"}]
+}`;
+    return renderTemplate(WORKFLOW_TEMPLATE_IDS, DEFAULT_WORKFLOW_TEMPLATE, { goal: goal || '(describe the process)', catalog, team_rules: teamRules(), output_format });
+  }
+
+  /**
+   * Collapsible, editable view of the exact prompt sent to the AI.
+   * build() → { system, user, template }. get() returns the edited text if the user changed it, else a fresh build.
+   */
+  function promptPreview(build) {
+    let edited = false;
+    const sys = h('textarea', { rows: 4, class: 'code', oninput: () => setEdited(true) });
+    const usr = h('textarea', { rows: 14, class: 'code', oninput: () => setEdited(true) });
+    const src = h('div', { class: 'small muted' });
+    const note = h('div', { class: 'small muted hidden' }, '✏️ Edited for this run only: changes to your request no longer update it. ',
+      btn('Reset', () => { setEdited(false); refresh(); }, { cls: 'sm ghost' }));
+    const details = h('details', { class: 'card card-pad', ontoggle: () => { if (details.open) refresh(); } },
+      h('summary', { style: { cursor: 'pointer', fontWeight: 600 } }, '🔍 Prompt sent to the AI'),
+      h('div', { class: 'col', style: { gap: '8px', marginTop: '10px' } }, src,
+        h('div', { class: 'field', style: { margin: 0 } }, h('div', { class: 'lbl' }, 'System'), sys),
+        h('div', { class: 'field', style: { margin: 0 } }, h('div', { class: 'lbl' }, 'User'), usr), note));
+    function setEdited(v) { edited = v; note.classList.toggle('hidden', !v); }
+    function refresh() {
+      if (edited || !details.open) return;
+      const p = build();
+      sys.value = p.system; usr.value = p.user;
+      src.innerHTML = '';
+      if (p.template) {
+        src.append('Built from the library prompt ', h('b', null, p.template.name), ' ', h('code', null, p.template.id), '. ',
+          h('a', { href: '#/item/prompt/' + encodeURIComponent(p.template.id), target: '_blank', rel: 'noopener' }, 'Edit the template'), ' to change it for everyone (opens a new tab; reload this one after saving).');
+      } else {
+        src.append('Built-in template. To customize it for everyone, add a prompt tagged ', h('code', null, GENERATOR_TAG), ' to the library (see docs/FORMAT.md).');
+      }
+    }
+    return {
+      el: details, refresh,
+      get: () => (edited ? { system: sys.value, user: usr.value } : build()),
+      isEdited: () => edited
+    };
+  }
+
   /* ---------- library items ---------- */
   const SKIP = new Set(['author', 'area', 'updated', 'version', 'status', 'targets', 'model', 'sharepointUrls']);
   const GUIDE = {
@@ -146,31 +271,36 @@
   }
   function itemPrompt(type, request, current) {
     const T = C.TYPES[type];
+    const one = T.singular.toLowerCase();
     const fields = C.FIELDS[type].filter((f) => !SKIP.has(f.key) && f.kind !== 'readonly' && f.kind !== 'combo');
     const example = S.all(type).filter((i) => i.body && (!current || i.id !== current.id)).sort((a, b) => a.body.length - b.body.length)[Math.floor(S.all(type).length / 2)] || S.all(type)[0];
-    const globals = S.all('instruction').filter((i) => i.global).map((i) => i.body.trim()).join('\n\n');
-    const system = `You are an expert in designing reusable AI assets for a team library called AI Center. You write clear, practical, production-quality content in English.${globals ? '\n\n# Team rules\n\n' + globals : ''}`;
-    const L = [];
     const hasCurrent = current && (current.name || (current.body && current.body.trim()));
-    L.push(hasCurrent ? `Improve this existing ${T.singular.toLowerCase()} of AI Center following the request.` : `Create a new ${T.singular.toLowerCase()} for AI Center.`, '');
-    L.push(`**What a ${T.singular.toLowerCase()} is**: ${T.help}`, '');
-    L.push('**Request**:', '"""', request, '"""', '');
+    let reference = '';
     if (hasCurrent) {
       const cur = {};
       fields.forEach((f) => { cur[f.key] = current[f.key]; });
       cur.body = current.body;
-      L.push('**Current version** (keep what is good, change what the request asks):', '```json', JSON.stringify(cur, null, 2), '```', '');
+      reference = ['**Current version** (keep what is good, change what the request asks):', '```json', JSON.stringify(cur, null, 2), '```'].join('\n');
     } else if (example && example.body) {
-      L.push(`**Example of an existing ${T.singular.toLowerCase()} in this library** (match its style and level of detail, not its topic):`, '```json',
-        JSON.stringify({ name: example.name, description: example.description, body: example.body.trim().slice(0, 2500) }, null, 2), '```', '');
+      reference = [`**Example of an existing ${one} in this library** (match its style and level of detail, not its topic):`, '```json',
+        JSON.stringify({ name: example.name, description: example.description, body: example.body.trim().slice(0, 2500) }, null, 2), '```'].join('\n');
     }
-    L.push('**Fields**:', '');
-    L.push('- `name` (string, required): short title');
-    L.push('- `description` (string, required): what it does and when to use it, 1-2 sentences (agents read it to decide when to apply it)');
-    fields.filter((f) => f.key !== 'name' && f.key !== 'description').forEach((f) => L.push(`- \`${f.key}\` (${fieldSpec(f)}): ${f.label}${f.help ? ' — ' + f.help : ''}`));
-    L.push(`- \`body\` (string, Markdown): ${C.BODY_LABEL[type]}. ${GUIDE[type] || ''}`, '');
-    L.push('Return ONLY one valid JSON object with these keys (escape line breaks in strings as \\n). No text before or after.');
-    return { system, user: L.join('\n') };
+    const F = ['**Fields**:', ''];
+    F.push('- `name` (string, required): short title');
+    F.push('- `description` (string, required): what it does and when to use it, 1-2 sentences (agents read it to decide when to apply it)');
+    fields.filter((f) => f.key !== 'name' && f.key !== 'description').forEach((f) => F.push(`- \`${f.key}\` (${fieldSpec(f)}): ${f.label}${f.help ? ' — ' + f.help : ''}`));
+    F.push(`- \`body\` (string, Markdown): ${C.BODY_LABEL[type]}. ${GUIDE[type] || ''}`, '');
+    F.push('Return ONLY one valid JSON object with these keys (escape line breaks in strings as \\n). No text before or after.');
+    return renderTemplate(itemTemplateIds(type), DEFAULT_ITEM_TEMPLATE, {
+      task: hasCurrent ? `Improve this existing ${one} of AI Center following the request.` : `Create a new ${one} for AI Center.`,
+      mode: hasCurrent ? 'improve' : 'create',
+      type: one,
+      type_help: T.help,
+      request,
+      reference,
+      team_rules: teamRules(),
+      output_format: F.join('\n')
+    });
   }
   /** Validates the AI answer against the type fields; returns a patch for the draft. */
   function itemPatch(type, data) {
@@ -221,5 +351,5 @@
     });
   }
 
-  AIC.ai = { ENGINES, engineConfig, enginePanel, callEngine, aiDialog, generateItem, itemPrompt, itemPatch };
+  AIC.ai = { ENGINES, engineConfig, enginePanel, callEngine, aiDialog, generateItem, itemPrompt, itemPatch, workflowPrompt, promptPreview, GENERATOR_TAG };
 })();
