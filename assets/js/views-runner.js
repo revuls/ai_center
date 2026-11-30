@@ -45,6 +45,62 @@
   }
   V.bridgeStatus = bridgeStatus;
   /**
+   * Folder browser served by the bridge (the browser's own picker cannot return a real disk path).
+   * Resolves with the chosen absolute path, or null if cancelled.
+   */
+  function pickServerFolder(start) {
+    return new Promise((resolve) => {
+      let current = null, hidden = false, result = null;
+      const pathEl = h('code', { style: { wordBreak: 'break-all' } }, '…');
+      const badge = h('span', { class: 'small muted' });
+      const list = h('div', { style: { maxHeight: '320px', overflow: 'auto', border: '1px solid var(--border)', borderRadius: '8px', marginTop: '8px' } });
+      const err = h('div', { class: 'small', style: { color: 'var(--danger, #c33)', marginTop: '6px' } });
+      const item = (label, target, title) => h('div', {
+        class: 'small', title: title || target, style: { padding: '6px 10px', cursor: 'pointer', borderBottom: '1px solid var(--border)' },
+        onmouseenter: (e) => { e.currentTarget.style.background = 'var(--hover, rgba(127,127,127,.12))'; },
+        onmouseleave: (e) => { e.currentTarget.style.background = ''; },
+        onclick: () => load(target)
+      }, label);
+      async function load(p) {
+        err.textContent = '';
+        let d;
+        try {
+          const r = await fetch('/api/dirs?' + new URLSearchParams({ path: p || '.', hidden: hidden ? '1' : '0' }), { cache: 'no-store' });
+          d = await r.json();
+          if (!r.ok) throw new Error(d.error || 'Error ' + r.status);
+        } catch (e) {
+          if (!current && p && p !== '.') return load('.'); // stale saved path: start from serve --cwd
+          err.textContent = current ? e.message : 'Bridge not available: start the app with `node cli/aic.mjs serve`.';
+          return;
+        }
+        current = d;
+        pathEl.textContent = d.path;
+        badge.textContent = d.isRepo ? ' · git repository' : '';
+        list.innerHTML = '';
+        if (d.parent) list.append(item('⬆️ ..', d.parent));
+        d.dirs.forEach((n) => list.append(item('📁 ' + n, d.path.replace(/[\\/]+$/, '') + (d.path.includes('\\') ? '\\' : '/') + n)));
+        if (!d.dirs.length) list.append(h('div', { class: 'small muted', style: { padding: '6px 10px' } }, 'No subfolders'));
+      }
+      const m = AIC.modal({
+        title: 'Working folder', titleIcon: '📂',
+        body: [
+          h('div', { class: 'small muted', style: { marginBottom: '6px' } }, 'The agent runs in this folder for every step of this run.'),
+          h('div', null, pathEl, badge),
+          h('div', { class: 'row', style: { gap: '6px', marginTop: '8px' } },
+            btn('Home', () => current && load(current.home), { cls: 'sm ghost' }),
+            btn('serve --cwd', () => load(current ? current.defCwd : '.'), { cls: 'sm ghost' }),
+            h('label', { class: 'check small' }, h('input', { type: 'checkbox', onchange: (e) => { hidden = e.target.checked; if (current) load(current.path); } }), 'Show hidden')),
+          list, err
+        ],
+        foot: (close) => [btn('Cancel', () => close(), { cls: 'ghost' }), btn('Use this folder', () => { if (current) { result = current.path; close(); } }, { cls: 'primary' })],
+        onClose: () => resolve(result)
+      });
+      void m;
+      load(start || '.');
+    });
+  }
+  V.pickServerFolder = pickServerFolder;
+  /**
    * Calls a model. Agent CLIs stream NDJSON progress from the bridge: each {type:'log', kind, text}
    * goes to onEvent while the agent works, then {type:'done', output} or {type:'error', error}.
    */
@@ -205,8 +261,13 @@
         if (AGENT_ENGINES[p]) {
           const E = AGENT_ENGINES[p];
           cfgBox.append(bridgeStatus(p));
+          const cwdInput = h('input', { type: 'text', value: cfg.cwd, placeholder: 'Default: the --cwd of serve (relative paths resolve from it)', style: { flex: '1' }, oninput: (e) => { cfg.cwd = e.target.value; } });
           cfgBox.append(h('div', { class: 'field', style: { marginTop: '10px' } }, h('div', { class: 'lbl' }, 'Working folder'),
-            h('input', { type: 'text', value: cfg.cwd, placeholder: 'Default: the --cwd of serve (relative paths resolve from it)', oninput: (e) => { cfg.cwd = e.target.value; } })));
+            h('div', { class: 'row', style: { gap: '6px', flexWrap: 'nowrap' } }, cwdInput,
+              btn('Browse…', async () => {
+                const picked = await pickServerFolder(cfg.cwd);
+                if (picked) { cfg.cwd = picked; cwdInput.value = picked; }
+              }, { cls: 'sm', icon: 'folder', title: 'Choose the folder this run works in' }))));
           cfgBox.append(h('div', { class: 'field' }, h('div', { class: 'lbl' }, 'Model (optional)'),
             h('input', { type: 'text', value: cfg.model, placeholder: E.modelHint, oninput: (e) => { cfg.model = e.target.value; } })));
           cfgBox.append(h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: cfg.allowAllTools, onchange: (e) => { cfg.allowAllTools = e.target.checked; } }),

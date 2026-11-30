@@ -554,6 +554,17 @@ function serve() {
         const clis = await allVersions();
         return json(res, 200, { ok: true, cwd: defCwd, clis, copilot: clis.copilot, usesApiKeys: !!flags['use-api-keys'] });
       }
+      // Folder browser for the per-run working folder: lists subfolder names only (no files, no contents)
+      if (url.pathname === '/api/dirs' && req.method === 'GET') {
+        const dir = path.resolve(defCwd, url.searchParams.get('path') || '.');
+        let entries;
+        try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return json(res, 400, { error: 'Cannot open folder: ' + dir }); }
+        const showHidden = url.searchParams.get('hidden') === '1';
+        const dirs = entries.filter((e) => e.isDirectory() && (showHidden || !e.name.startsWith('.')) && e.name !== 'node_modules')
+          .map((e) => e.name).sort((a, b) => a.localeCompare(b));
+        const parent = path.dirname(dir);
+        return json(res, 200, { path: dir, parent: parent !== dir ? parent : null, home: os.homedir(), defCwd, isRepo: fs.existsSync(path.join(dir, '.git')), dirs });
+      }
       if ((url.pathname === '/api/agent' || url.pathname === '/api/copilot') && req.method === 'POST') {
         if (!String(req.headers['content-type'] || '').startsWith('application/json')) return json(res, 415, { error: 'JSON required' });
         let body;
