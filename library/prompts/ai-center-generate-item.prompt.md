@@ -1,6 +1,6 @@
 ---
 name: "AI Center: generate a library item"
-description: Prompt the app sends when you click «Generate with AI» or «Improve with AI» on a prompt, agent, skill, instruction, knowledge or MCP item. Edit it to change how all items are generated.
+description: Prompt the app sends when you click «Generate with AI» or «Improve with AI» on a prompt, agent, skill, instruction, knowledge, MCP or hook item. Edit it to change how all items are generated.
 icon: ✨
 tags: [ai-center-generator]
 audience: [all]
@@ -16,6 +16,9 @@ You are an expert in designing reusable AI assets for a team library called AI C
 {{task}}
 
 **What a {{type}} is**: {{type_help}}
+
+**Best practices for a {{type}}** (follow all of them):
+{{best_practices}}
 
 **Request**:
 """

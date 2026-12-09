@@ -44,9 +44,9 @@ Prompts tagged `ai-center-generator` are not exported to AI tools: they are the 
 
 | Id | Used by | Variables |
 |---|---|---|
-| `ai-center-generate-item` | «Generate / Improve with AI» on any item | `{{task}}`, `{{mode}}` (`create`/`improve`), `{{type}}`, `{{type_help}}`, `{{request}}`, `{{reference}}` (current version or a library example), `{{team_rules}}`, `{{output_format}}` |
-| `ai-center-generate-<type>` (optional) | Same, only for one type (`agent`, `skill`, `prompt`, `instruction`, `knowledge`, `mcp`); overrides the one above | Same |
-| `ai-center-design-workflow` | «Design with AI» for workflows | `{{goal}}`, `{{catalog}}` (agents, prompts, skills and knowledge by id), `{{team_rules}}`, `{{output_format}}` |
+| `ai-center-generate-item` | «Generate / Improve with AI» on any item | `{{task}}`, `{{mode}}` (`create`/`improve`), `{{type}}`, `{{type_help}}`, `{{best_practices}}`, `{{request}}`, `{{reference}}` (current version or a library example), `{{team_rules}}`, `{{output_format}}` |
+| `ai-center-generate-<type>` (optional) | Same, only for one type (`agent`, `skill`, `prompt`, `instruction`, `knowledge`, `mcp`, `hook`); overrides the one above | Same |
+| `ai-center-design-workflow` | «Design with AI» for workflows | `{{goal}}`, `{{catalog}}` (agents, prompts, skills and knowledge by id), `{{team_rules}}`, `{{best_practices}}`, `{{output_format}}` |
 
 `{{output_format}}` is the JSON contract the app parses: if you remove it, the app appends it at the end anyway. Deleting a template or marking it `deprecated` falls back to the built-in default. In the «Generate with AI» dialogs, **🔍 Prompt sent to the AI** shows the exact prompt and lets you edit it for a single run.
 
@@ -113,6 +113,44 @@ Extra fields: `kind` (`glossary`, `architecture`, `process`, `guideline`, `domai
 ```
 
 Never store secrets: use `${input:NAME}`.
+
+## 🪝 Hook · `hooks/<id>.hook.json`
+
+A script the AI tool runs automatically on a lifecycle event (guardrails, formatting, linting, context).
+
+```json
+{
+  "name": "Block dangerous commands",
+  "description": "Blocks destructive shell commands… Use it in every repository where agents can run commands.",
+  "event": "preToolUse",          // preToolUse | postToolUse | userPromptSubmit | sessionStart | sessionEnd | stop | subagentStop | preCompact | notification | errorOccurred
+  "matcher": "Bash",              // tool events only: regex of tool names
+  "command": "",                  // optional; empty = run "script"
+  "timeout": 10,                  // seconds
+  "script": "#!/usr/bin/env bash\n…" // the editor body
+}
+```
+
+The script reads the event JSON from stdin, exits `0` to continue and `2` with a reason on stderr to block (Claude Code); Copilot and Cursor read a JSON decision (`permissionDecision` / `permission`) on stdout.
+
+| Event | Claude Code | GitHub Copilot | Cursor |
+|---|---|---|---|
+| `preToolUse` | `PreToolUse` | `preToolUse` | `beforeShellExecution` / `beforeMCPExecution` / `beforeReadFile` (by matcher) |
+| `postToolUse` | `PostToolUse` | `postToolUse` | `afterFileEdit` (no matcher or `Edit`/`Write`) |
+| `userPromptSubmit` | `UserPromptSubmit` | `userPromptSubmitted` | `beforeSubmitPrompt` |
+| `sessionStart` / `sessionEnd` | `SessionStart` / `SessionEnd` | `sessionStart` / `sessionEnd` | — |
+| `stop` | `Stop` | — | `stop` |
+| `subagentStop`, `preCompact`, `notification` | ✔ | — | — |
+| `errorOccurred` | — | `errorOccurred` | — |
+
+Exported to `.claude/settings.json` + `.claude/hooks/<id>.sh`, `.github/hooks/ai-center.json` + `.github/hooks/scripts/<id>.sh`, `.cursor/hooks.json` + `.cursor/hooks/<id>.sh`. If your repository already has `.claude/settings.json`, merge the `hooks` block instead of overwriting it.
+
+## ✅ Best practices and quality checks
+
+Every type has a short list of best practices (`BEST_PRACTICES` in `assets/js/core.js`, explained in `library/knowledge/ai-asset-best-practices.md`). The same list is:
+
+- sent to the AI in «Generate / Improve with AI» (`{{best_practices}}`),
+- shown in each editor (✅ *Best practices*),
+- checked by `node cli/aic.mjs lint` and the editor's 🩺 *Quality* card where it can be verified automatically (description says when to use it, prompt variables and output format, agent structure, skill length, global instruction size, pinned MCP versions, https, plain-text secrets, hook event/timeout/shebang/dangerous commands).
 
 ## 🔀 Workflow · `workflows/<id>.workflow.json`
 

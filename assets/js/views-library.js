@@ -279,7 +279,23 @@
     skill: '# Skill name\n\n## When to use it\n- …\n\n## Procedure\n1. …\n2. …\n\n## Quality checklist\n- [ ] …\n\n## Example\n…\n',
     instruction: '- Use …\n- Avoid …\n- Before …, …\n',
     knowledge: '# Title\n\n## Summary\n…\n\n## Details\n…\n',
-    mcp: 'What this server is for, which tools it exposes and which permissions it needs.\n'
+    mcp: 'What this server is for, which tools it exposes and which permissions it needs.\n',
+    hook: [
+      '#!/usr/bin/env bash',
+      '# Reads the event JSON from stdin. Exit 0 = continue · exit 2 = block (the reason on stderr goes back to the agent).',
+      'set -euo pipefail',
+      'input="$(cat)"',
+      '',
+      '# Fail safe: do nothing when the hook does not apply',
+      'case "$input" in',
+      '  *"something to check"*) ;;',
+      '  *) exit 0 ;;',
+      'esac',
+      '',
+      'echo "Blocked by hook: explain why and what to do instead." >&2',
+      'exit 2',
+      ''
+    ].join('\n')
   };
   V.editor = function (root, type, id, fromQuery) {
     if (!C.TYPES[type]) { root.append(h('div', { class: 'page' }, 'Unknown type')); return; }
@@ -374,6 +390,7 @@
       const w = fieldWidget(f, draft, (k) => {
         markDirty();
         if (k === 'global' && fieldEls.applyTo) fieldEls.applyTo.classList.toggle('hidden', !!draft.global);
+        if (k === 'event' && fieldEls.matcher) fieldEls.matcher.classList.toggle('hidden', !(C.hookEvent(draft.event) || {}).matcher);
         if (k === 'bool' || f.kind === 'bool') { const s = el.querySelector('.check .small'); if (s) s.textContent = draft[f.key] ? 'Yes' : 'No'; }
       });
       const el = h('div', { class: 'field' },
@@ -382,6 +399,7 @@
       meta.append(el);
     });
     if (type === 'instruction' && draft.global && fieldEls.applyTo) fieldEls.applyTo.classList.add('hidden');
+    if (type === 'hook' && fieldEls.matcher && !(C.hookEvent(draft.event) || {}).matcher) fieldEls.matcher.classList.add('hidden');
 
     // ---- body
     let tab = 'edit';
@@ -421,6 +439,7 @@
 
     const side = h('div', { class: 'col', style: { gap: '14px' } }, bodyCard);
     if (type === 'skill') side.append(resourcesCard(draft, markDirty));
+    side.append(bestPracticesCard(type));
     if (existing) {
       const used = C.usagesOf(S.lib, type, existing.id);
       if (used.length) side.append(h('div', { class: 'card card-pad' }, h('div', { style: { fontWeight: 700, marginBottom: '8px' } }, '🔗 Used in'), h('div', { class: 'chips' }, ...used.map((u) => h('a', { href: '#', class: 'chip', onclick: (e) => { e.preventDefault(); AIC.app.openItem(u); } }, (u.icon || C.TYPES[u.type].icon) + ' ' + u.name)))));
@@ -437,6 +456,14 @@
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   };
+
+  /* Best practices of the type (same list «Generate with AI» and lint use) */
+  function bestPracticesCard(type) {
+    const list = C.bestPractices(type);
+    return h('details', { class: 'card card-pad' },
+      h('summary', { style: { cursor: 'pointer', fontWeight: 700 } }, '✅ Best practices for a ' + C.TYPES[type].singular.toLowerCase(), h('span', { class: 'small muted', style: { fontWeight: 400 } }, ' · ' + list.length + ' rules, checked in 🩺 Quality')),
+      h('ul', { class: 'small', style: { margin: '8px 0 0', paddingLeft: '18px' } }, ...list.map((r) => h('li', { style: { marginBottom: '4px' } }, r))));
+  }
 
   /* Skill resources: every file in the skill folder (scripts, templates, references, assets…) */
   const fmtSize = (n) => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
@@ -528,7 +555,12 @@
     const files = [];
     const keep = (arr, pred) => arr.filter(pred).forEach((f) => files.push(f));
     const isMine = (p) => p.includes('/' + id + '.') || p.includes('/' + id + '/') || p.endsWith('/' + id + '.md') || p.includes('/agent-' + id) || p.includes('/skill-' + id);
-    if (item.type === 'instruction' && item.global) {
+    if (item.type === 'hook') {
+      const mine = (p) => p.includes('/' + id + '.sh');
+      keep(C.exportClaude(lib), (f) => f.path === '.claude/settings.json' || mine(f.path));
+      keep(C.exportCopilot(lib), (f) => f.path === '.github/hooks/ai-center.json' || mine(f.path));
+      keep(C.exportCursor(lib), (f) => f.path === '.cursor/hooks.json' || mine(f.path));
+    } else if (item.type === 'instruction' && item.global) {
       keep(C.exportCopilot(lib), (f) => f.path === '.github/copilot-instructions.md');
       keep(C.exportClaude(lib), (f) => f.path === 'CLAUDE.md');
     } else if (item.type === 'mcp') {

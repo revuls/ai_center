@@ -1,0 +1,25 @@
+{
+  "name": "Block dangerous commands",
+  "description": "Blocks destructive shell commands before the agent runs them: rm -rf of / or home, force push to main, git reset --hard / clean -f and curl | sh. Use it in every repository where agents can run commands.",
+  "icon": "🛑",
+  "event": "preToolUse",
+  "matcher": "Bash",
+  "timeout": 10,
+  "tags": [
+    "security",
+    "guardrail"
+  ],
+  "audience": [
+    "all"
+  ],
+  "targets": [
+    "claude",
+    "copilot",
+    "cursor"
+  ],
+  "status": "stable",
+  "version": "1.0.0",
+  "author": "AI Center",
+  "updated": "2026-12-09",
+  "script": "#!/usr/bin/env bash\n# Blocks destructive shell commands before the agent runs them.\n# Input (stdin JSON): Claude Code {tool_name, tool_input.command} · Copilot {toolName, toolArgs} · Cursor {command}.\nset -euo pipefail\ninput=\"$(cat)\"\n\n# Only shell tools (Copilot ignores matchers, so the script filters too)\nif grep -Eq '\"(tool_name|toolName)\"' <<<\"$input\" &&\n  ! grep -Eiq '\"(tool_name|toolName)\"[[:space:]]*:[[:space:]]*\"(bash|shell|powershell|run_in_terminal|execute)\"' <<<\"$input\"; then\n  exit 0\nfi\n\ndeny() {\n  local reason=\"Blocked by the block-dangerous-commands hook: $1\"\n  if grep -q '\"tool_name\"' <<<\"$input\"; then\n    echo \"$reason\" >&2 # Claude Code: exit 2 + reason on stderr\n    exit 2\n  fi\n  # GitHub Copilot and Cursor read the decision as JSON on stdout\n  printf '{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"%s\",\"permission\":\"deny\",\"userMessage\":\"%s\",\"agentMessage\":\"%s\"}\\n' \"$reason\" \"$reason\" \"$reason\"\n  exit 0\n}\n\nif grep -Eq 'rm[[:space:]]+-[a-zA-Z]*[rR][a-zA-Z]*[[:space:]]+(-[a-zA-Z]+[[:space:]]+)*(/|~|\\$HOME)([[:space:]\"\\\\]|$)' <<<\"$input\"; then\n  deny \"recursive delete of / or the home folder. Delete specific paths inside the project instead.\"\nfi\nif grep -Eq 'git[[:space:]]+push[^\"]*(--force|[[:space:]]-f)[^\"]*[[:space:]:](main|master)' <<<\"$input\"; then\n  deny \"force push to main/master. Push a branch and open a pull request.\"\nfi\nif grep -Eq 'git[[:space:]]+(reset[[:space:]]+--hard|clean[[:space:]]+-[a-zA-Z]*f)' <<<\"$input\"; then\n  deny \"this discards uncommitted work. Ask the user first or use git stash.\"\nfi\nif grep -Eq '(curl|wget)[^|\"]*\\|[[:space:]]*(sudo[[:space:]]+)?(ba|z)?sh' <<<\"$input\"; then\n  deny \"piping a download into a shell runs unreviewed code. Download, review, then run.\"\nfi\nexit 0\n"
+}

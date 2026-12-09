@@ -1,6 +1,6 @@
 ---
 name: Executive report
-description: "Turns data, notes or documents into a one-page executive report: status, achievements, risks and decisions needed."
+description: "Turns data, notes or documents into a one-page executive report: status, achievements, risks and decisions needed. Use it for status updates to leadership or customers."
 icon: 📊
 agent: business-assistant
 tags: [business, reports, m365]

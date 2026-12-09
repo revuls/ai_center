@@ -322,7 +322,7 @@ ${c.b('AI Center · CLI')}  ${c.dim('v' + C.VERSION)}
 
 ${c.b('Usage')}  node cli/aic.mjs <command> [options]
 
-  ${c.cy('list')} [type]                      List the library (workflow, agent, prompt, skill, instruction, knowledge, mcp)
+  ${c.cy('list')} [type]                      List the library (workflow, agent, prompt, skill, instruction, knowledge, mcp, hook)
   ${c.cy('lint')}                             Validate the library (exit code 1 on errors)
   ${c.cy('bundle')}                           Regenerate library/library.bundle.js (to open index.html without a server)
   ${c.cy('export')} <target...|all> [--out dir] [--tag t]
@@ -504,7 +504,7 @@ async function main() {
     case 'new': {
       const type = pos[0]; const name = pos.slice(1).join(' ');
       if (!C.TYPES[type] || !name) die('Usage: new <type> "<name>"');
-      const it = C.newItem(type, { id: C.slugify(name), name, description: 'TODO: describe when to use it.', body: '# ' + name + '\n\nTODO\n' });
+      const it = C.newItem(type, { id: C.slugify(name), name, description: 'TODO: describe when to use it.', body: type === 'hook' ? '#!/usr/bin/env bash\nset -euo pipefail\ninput="$(cat)"\n# TODO: exit 0 when it does not apply; exit 2 with a reason on stderr to block\nexit 0\n' : '# ' + name + '\n\nTODO\n' });
       const f = C.itemToFile(it);
       const full = path.join(LIB_DIR, f.path);
       if (fs.existsSync(full)) die('Already exists: ' + f.path);

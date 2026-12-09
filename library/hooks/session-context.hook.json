@@ -1,0 +1,24 @@
+{
+  "name": "Repository context at session start",
+  "description": "At session start, gives the agent the current branch, number of uncommitted files and the last 3 commits. Use it so agents start with an accurate picture of the repository.",
+  "icon": "🧭",
+  "event": "sessionStart",
+  "timeout": 10,
+  "tags": [
+    "context",
+    "git"
+  ],
+  "audience": [
+    "dev"
+  ],
+  "targets": [
+    "claude",
+    "copilot",
+    "cursor"
+  ],
+  "status": "stable",
+  "version": "1.0.0",
+  "author": "AI Center",
+  "updated": "2026-12-09",
+  "script": "#!/usr/bin/env bash\n# At session start, gives the agent a short picture of the repository: branch, pending changes and recent commits.\n# Claude Code adds this output to the context; other tools log it.\nset -uo pipefail\ngit rev-parse --is-inside-work-tree >/dev/null 2>&1 || exit 0\necho \"## Repository state\"\necho \"- Branch: $(git branch --show-current 2>/dev/null || echo detached)\"\necho \"- Uncommitted changes: $(git status --porcelain 2>/dev/null | wc -l | tr -d ' ') file(s)\"\necho \"- Recent commits:\"\ngit log --oneline -3 2>/dev/null | sed 's/^/  - /'\nexit 0\n"
+}

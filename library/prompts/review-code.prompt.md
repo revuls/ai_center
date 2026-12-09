@@ -1,6 +1,6 @@
 ---
 name: Review selected code
-description: Reviews the selected code (or a diff) and returns prioritized findings with improvement proposals.
+description: Reviews the selected code (or a diff) and returns prioritized findings with improvement proposals. Use it before opening or approving a PR.
 icon: 🔍
 mode: ask
 agent: code-reviewer

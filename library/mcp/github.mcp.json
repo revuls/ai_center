@@ -1,6 +1,6 @@
 {
   "name": "GitHub",
-  "description": "Official GitHub MCP server (remote): issues, PRs, code, Actions and repositories. OAuth authentication from VS Code.",
+  "description": "Official GitHub MCP server (remote): issues, PRs, code, Actions and repositories. OAuth authentication from VS Code. Use it when agents must read or act on GitHub.",
   "icon": "🐙",
   "transport": "http",
   "url": "https://api.githubcopilot.com/mcp/",
