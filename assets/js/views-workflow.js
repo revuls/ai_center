@@ -10,7 +10,10 @@
 
   const NODE_W = { start: 160, end: 160, note: 220 };
   const nodeW = (n) => NODE_W[n.type] || 230;
-  const ATTACHABLE = { step: ['agent', 'prompt', 'skill', 'knowledge', 'mcp'], condition: ['agent', 'skill', 'knowledge'], end: ['agent', 'skill', 'knowledge'], human: [], check: [], start: [], note: [] };
+  // Node field that holds the attached items of each type
+  const ATTACH_KEY = { skill: 'skills', hook: 'hooks' };
+  const keyOf = (type) => ATTACH_KEY[type] || type;
+  const ATTACHABLE = { step: ['agent', 'prompt', 'skill', 'knowledge', 'mcp', 'hook'], condition: ['agent', 'skill', 'knowledge'], end: ['agent', 'skill', 'knowledge'], human: [], check: [], start: [], note: [] };
 
   V.workflow = function (root, id) {
     const existing = id && id !== 'new' ? S.get('workflow', id) : null;
@@ -102,7 +105,7 @@
       const ctrl = ['step', 'human', 'condition', 'check', 'end', 'start', 'note'].filter((t) => !q || C.norm(C.NODE_TYPES[t].label).includes(q))
         .map((t) => palItem({ kind: 'control', type: t }, C.NODE_TYPES[t].icon, C.NODE_TYPES[t].label, t === 'human' ? 'var(--warn)' : t === 'condition' ? 'var(--info)' : t === 'check' ? 'var(--ok)' : 'var(--border-strong)', C.NODE_TYPES[t].help));
       group('control', 'Flow control', ctrl);
-      ['agent', 'prompt', 'skill', 'knowledge', 'mcp'].forEach((t) => {
+      ['agent', 'prompt', 'skill', 'knowledge', 'mcp', 'hook'].forEach((t) => {
         const items = S.all(t).filter((it) => !q || C.norm(it.name + ' ' + it.description + ' ' + it.tags.join(' ')).includes(q))
           .map((it) => palItem({ kind: 'item', type: t, id: it.id }, it.icon || C.TYPES[t].icon, it.name, typeColor(t), it.description));
         group(t, C.TYPES[t].label, items);
@@ -170,6 +173,7 @@
       C.arr(n.skills).forEach((s) => { const it = S.get('skill', s); chips.push(h('span', { class: 'chip', style: { borderColor: typeColor('skill') }, title: 'Skill' }, '🧩 ' + (it ? it.name : s + ' ⚠'))); });
       C.arr(n.knowledge).forEach((s) => { const it = S.get('knowledge', s); chips.push(h('span', { class: 'chip', style: { borderColor: typeColor('knowledge') }, title: 'Knowledge' }, '📚 ' + (it ? it.name : s + ' ⚠'))); });
       C.arr(n.mcp).forEach((s) => { const it = S.get('mcp', s); chips.push(h('span', { class: 'chip', style: { borderColor: typeColor('mcp') }, title: 'MCP' }, '🔌 ' + (it ? it.name : s + ' ⚠'))); });
+      C.arr(n.hooks).forEach((s) => { const it = S.get('hook', s); chips.push(h('span', { class: 'chip', style: { borderColor: typeColor('hook') }, title: 'Step hook (on top of the workflow guardrails)' }, '🪝 ' + (it ? it.name : s + ' ⚠'))); });
       if (n.type === 'condition' && n.question) chips.push(h('span', { class: 'chip', title: n.question }, '❓ ' + n.question.slice(0, 40)));
       if (n.type === 'human') chips.push(h('span', { class: 'chip' }, '⏸ awaits approval'));
       if (n.type === 'check') chips.push(n.command ? h('span', { class: 'chip mono', title: n.command }, '$ ' + n.command.split('\n')[0].slice(0, 40)) : h('span', { class: 'chip', style: { borderStyle: 'dashed' } }, 'Set the command to run'));
@@ -379,7 +383,8 @@
       if (payload.type === 'agent') { n.agent = payload.id; toast(`Agent «${it.name}» assigned`); }
       else if (payload.type === 'prompt') { n.prompt = payload.id; if (!n.agent && it.agent) n.agent = it.agent; toast(`Prompt «${it.name}» assigned`); }
       else {
-        const key = payload.type === 'skill' ? 'skills' : payload.type;
+        const key = keyOf(payload.type);
+        if (payload.type === 'hook' && C.arr(wf.hooks).includes(payload.id)) { toast(`«${it.name}» is already a workflow guardrail: it applies to every step`); return true; }
         n[key] = C.uniq([...C.arr(n[key]), payload.id]);
         toast(`${C.TYPES[payload.type].singular} «${it.name}» added`);
       }
@@ -401,8 +406,7 @@
         n = { id: newId('n'), type: 'step', title: it.name, x: Math.round(x / 10) * 10, y: Math.round(y / 10) * 10 };
         if (payload.type === 'agent') n.agent = it.id;
         else if (payload.type === 'prompt') { n.prompt = it.id; if (it.agent) n.agent = it.agent; }
-        else if (payload.type === 'skill') n.skills = [it.id];
-        else n[payload.type] = [it.id];
+        else n[keyOf(payload.type)] = [it.id];
       }
       commit();
       wf.nodes.push(n);
@@ -411,7 +415,7 @@
     }
     function addAfterSelection(payload) {
       const s = sel && sel.kind === 'node' ? node(sel.id) : null;
-      if (s && payload.kind === 'item' && (ATTACHABLE[s.type] || []).includes(payload.type) && ['skill', 'knowledge', 'mcp'].includes(payload.type)) { attach(s, payload); return; }
+      if (s && payload.kind === 'item' && (ATTACHABLE[s.type] || []).includes(payload.type) && ['skill', 'knowledge', 'mcp', 'hook'].includes(payload.type)) { attach(s, payload); return; }
       const base = s || wf.nodes.filter((n) => n.type !== 'note' && n.type !== 'end').sort((a, b) => b.x - a.x)[0];
       const x = base ? base.x + (dims[base.id] ? dims[base.id].w : 230) + 70 : 100;
       const y = base ? base.y : 120;
@@ -515,10 +519,10 @@
         ...S.all(type).map((it) => h('option', { value: it.id, selected: it.id === value }, (it.icon || C.TYPES[type].icon) + ' ' + it.name)));
     }
     function listAttach(n, type) {
-      const key = type === 'skill' ? 'skills' : type;
+      const key = keyOf(type);
       const vals = C.arr(n[key]);
       const box = h('div', { class: 'attach-list' }, ...vals.map((v) => attachRow(type, v, () => { commit(); n[key] = vals.filter((x) => x !== v); refreshNode(); inspector(); })));
-      const avail = S.all(type).filter((it) => !vals.includes(it.id));
+      const avail = S.all(type).filter((it) => !vals.includes(it.id) && !(type === 'hook' && (C.arr(wf.hooks).includes(it.id) || it.status === 'deprecated')));
       const add = h('button', { class: 'btn sm', disabled: !avail.length, onclick: () => menu(add, avail.map((it) => ({ icon: it.icon || C.TYPES[type].icon, label: it.name, desc: it.description.slice(0, 70), onClick: () => { commit(); n[key] = [...vals, it.id]; refreshNode(); inspector(); } }))) }, icon('plus', 13), h('span', null, 'Add'));
       return h('div', null, box, h('div', { style: { marginTop: '6px' } }, add));
     }
@@ -562,6 +566,9 @@
         E.append(fld('🧩 Skills', listAttach(n, 'skill')));
         E.append(fld('📚 Knowledge', listAttach(n, 'knowledge')));
         E.append(fld('🔌 MCP tools', listAttach(n, 'mcp')));
+        E.append(fld('🪝 Step hooks', listAttach(n, 'hook'), C.arr(wf.hooks).length
+          ? `Only for this step, on top of the ${C.arr(wf.hooks).length} workflow guardrail(s), which always apply. Enforced in Claude Code steps of the Runner.`
+          : 'Only for this step (e.g. lint after edits, stricter command rules). Enforced in Claude Code steps of the Runner.'));
         E.append(fld('🔗 Context received', h('select', { onchange: (e) => { commit(); n.context = e.target.value === 'prev' ? undefined : e.target.value; } },
           [['prev', 'Result of the connected steps'], ['all', 'All previous results'], ['none', 'None (inputs only)']].map(([v, l]) => h('option', { value: v, selected: (n.context || 'prev') === v }, l)))));
         E.append(fld('↪ Output name', txt(n, 'outputKey', { mono: true, slug: true, placeholder: 'e.g. story' }), 'Lets other steps reference the result as {{name}}.'));
