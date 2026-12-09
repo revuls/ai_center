@@ -46,7 +46,10 @@ Prompts tagged `ai-center-generator` are not exported to AI tools: they are the 
 |---|---|---|
 | `ai-center-generate-item` | «Generate / Improve with AI» on any item | `{{task}}`, `{{mode}}` (`create`/`improve`), `{{type}}`, `{{type_help}}`, `{{best_practices}}`, `{{request}}`, `{{reference}}` (current version or a library example), `{{team_rules}}`, `{{output_format}}` |
 | `ai-center-generate-<type>` (optional) | Same, only for one type (`agent`, `skill`, `prompt`, `instruction`, `knowledge`, `mcp`, `hook`); overrides the one above | Same |
-| `ai-center-design-workflow` | «Design with AI» for workflows | `{{goal}}`, `{{catalog}}` (agents, prompts, skills and knowledge by id), `{{team_rules}}`, `{{best_practices}}`, `{{output_format}}` |
+| `ai-center-design-workflow` | «Design with AI» for new workflows | `{{goal}}`, `{{catalog}}` (agents, prompts, skills, knowledge, MCP servers and hooks by id), `{{team_rules}}`, `{{best_practices}}`, `{{output_format}}` |
+| `ai-center-edit-workflow` | «Edit with AI» in the workflow editor | `{{request}}`, `{{current}}` (the workflow as JSON, without canvas positions), `{{catalog}}`, `{{team_rules}}`, `{{best_practices}}`, `{{output_format}}` |
+
+Workflow answers may include `newItems`: agents, prompts, skills, knowledge, MCP servers or hooks that the flow needs and the library lacks. The app shows them (with the changes to the flow) in a review dialog: only the pieces you check are created, as `draft`, and the workflow stops referencing the ones you uncheck. Nothing is created or changed until you accept.
 
 `{{output_format}}` is the JSON contract the app parses: if you remove it, the app appends it at the end anyway. Deleting a template or marking it `deprecated` falls back to the built-in default. In the «Generate with AI» dialogs, **🔍 Prompt sent to the AI** shows the exact prompt and lets you edit it for a single run.
 

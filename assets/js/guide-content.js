@@ -87,6 +87,7 @@ A workflow is a **graph** of connected nodes. You design it by dragging pieces o
 - Connect by dragging from a node's right **●** dot to another node.
 - **Arrange** lays out the graph automatically. **⌘Z** undoes.
 - **Design with AI**: describe the process and click **Generate with AI** (Copilot CLI, Claude Code or Codex via \`node cli/aic.mjs serve\`, or an API key), or copy the prompt into any AI and paste the resulting JSON.
+- **Edit with AI** (editor top bar): describe a change to the open workflow. The AI returns the new flow and, if needed, new agents, prompts, skills, knowledge, MCP servers or hooks. A review dialog lists the changes and each new piece (editable): only what you check is created, as a draft. Then review the canvas and save.
 - **Generate with AI** also works for prompts, agents, skills, instructions, knowledge and MCP servers: the button in the editor writes a new item or improves the current one. You review it before saving.
 
 ## Variables

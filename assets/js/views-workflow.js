@@ -76,6 +76,7 @@
       h('div', { class: 'grow' }),
       h('button', { class: 'btn sm ghost icon', title: 'Undo (⌘Z)', onclick: doUndo }, icon('undo', 15)),
       h('button', { class: 'btn sm ghost icon', title: 'Redo (⇧⌘Z)', onclick: doRedo }, icon('redo', 15)),
+      btn('Edit with AI', () => aiEdit(), { cls: 'sm', icon: 'sparkle', title: 'Describe a change; the AI proposes it (and any new agents, prompts, skills or hooks it needs) for you to accept' }),
       btn('Arrange', () => { commit(); C.autoLayout(wf); render(); fit(); }, { cls: 'sm', icon: 'layout', title: 'Automatic layout' }),
       issuesBtn, exportBtn,
       btn('Run', () => runIt(), { cls: 'sm ok', icon: 'play', title: 'Run the workflow step by step' }),
@@ -748,6 +749,15 @@
         return true;
       } catch (e) { toast('Error: ' + e.message, 'err'); return false; }
     }
+    function aiEdit() {
+      AIC.ai.editWorkflow(C.clone(wf), (next) => {
+        commit();
+        ['name', 'description', 'icon', 'inputs', 'hooks', 'nodes', 'edges'].forEach((k) => { wf[k] = next[k]; });
+        nameIn.value = wf.name;
+        sel = null;
+        render(); inspector(); markDirty();
+      });
+    }
     async function duplicateWorkflow() {
       const c = C.clone(wf);
       c.id = S.uniqueId('workflow', (wf.name || 'workflow') + ' copy'); c.name = (wf.name || 'Workflow') + ' (copy)'; c.status = 'draft'; S.claim(c);
@@ -828,7 +838,7 @@
       body: h('div', null,
         h('div', { class: 'grid cols-3', style: { marginBottom: '18px' } },
           card('📄', 'Blank', 'Start and End ready; drag in the rest.', () => start(blank())),
-          card('✨', 'Design with AI', 'Describe the process and let Copilot/Claude propose the flow using your pieces.', () => aiDesign(start)),
+          card('✨', 'Design with AI', 'Describe the process and let Copilot/Claude propose the flow using your pieces, plus any new ones it needs (you accept them first).', () => aiDesign(start)),
           card('📥', 'Import .workflow.json', 'From an existing file.', async () => {
             const files = await AIC.pickFiles('.json', false);
             if (!files.length) { go('#/library/workflow'); return; }
@@ -851,15 +861,12 @@
     const promptFor = () => { const p = preview.get(); return `${p.system}\n\n---\n\n${p.user}`; };
     let accepted = false;
     let closeModal = null;
-    /** Builds the workflow from the AI answer; returns an error message or undefined. */
-    const createFrom = (text) => {
-      let data;
-      try { data = C.parseLooseJson(text); } catch (e) { return 'Invalid JSON: ' + e.message; }
-      if (!data || typeof data !== 'object' || Array.isArray(data) || !Array.isArray(data.nodes)) return 'The JSON has no "nodes" list: paste the workflow object returned by the AI';
-      const wf = C.normalizeItem(Object.assign(C.newItem('workflow', { author: S.prefs.author, area: S.prefs.area }, { lib: S.lib }), data, { type: 'workflow', id: '' }));
-      wf.edges = wf.edges.map((e) => Object.assign({ id: C.uid('e') }, e));
-      wf.nodes.forEach((n) => { if (!n.id) n.id = C.uid('n'); if (n.x === undefined) { n.x = 0; n.y = 0; } });
-      C.autoLayout(wf);
+    /** Builds the workflow from the AI answer (after reviewing any new pieces); returns an error message or undefined. */
+    const createFrom = async (text) => {
+      let p;
+      try { p = AIC.ai.workflowProposal(text, null); } catch (e) { return 'Invalid answer: ' + e.message; }
+      const wf = await AIC.ai.reviewWorkflow(p);
+      if (!wf) return 'Proposal discarded: nothing was created. Adjust the description or the JSON and try again.';
       accepted = true; closeModal(); start(wf);
       return undefined;
     };
@@ -878,8 +885,8 @@
         const p = preview.get();
         const text = await AIC.ai.callEngine(cfg, { title: 'Design workflow', system: p.system, user: p.user, full: promptFor(), agent: null, skills: [], files: [] }, ctrl.signal);
         out.value = text || '';
-        const err = createFrom(out.value);
         genStatus.innerHTML = '';
+        const err = await createFrom(out.value);
         if (err) genStatus.append(h('div', { class: 'callout err small', style: { marginTop: '8px' } }, '⚠', h('div', null, err, ' The answer is in the box below: fix it and click «Create on the canvas».')));
       } catch (e) {
         genStatus.innerHTML = '';
@@ -896,8 +903,8 @@
             h('div', { class: 'row', style: { marginTop: '10px' } }, genBtn), genStatus,
             h('div', { class: 'muted small', style: { marginTop: '10px' } }, 'Or do it by hand: ', btn('Copy design prompt', () => copy(promptFor()), { icon: 'copy', cls: 'sm' }), ' paste it into Copilot Chat, Copilot M365, Claude or ChatGPT, and paste the answer below.')),
           h('div', { class: 'card' }, h('b', null, 'Resulting JSON'), out))),
-      foot: (close) => { closeModal = close; return [btn('Cancel', () => { if (ctrl) ctrl.abort(); close(); }, { cls: 'ghost' }), btn('Create on the canvas', () => {
-        const err = createFrom(out.value);
+      foot: (close) => { closeModal = close; return [btn('Cancel', () => { if (ctrl) ctrl.abort(); close(); }, { cls: 'ghost' }), btn('Create on the canvas', async () => {
+        const err = await createFrom(out.value);
         if (err) toast(err, 'err', 6000);
       }, { cls: 'primary', icon: 'sparkle' })]; },
       onClose: () => { if (ctrl) ctrl.abort(); if (!accepted) go('#/library/workflow'); }
