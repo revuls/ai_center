@@ -6,7 +6,7 @@
 window.AIC_BUNDLE = {
  "format": "ai-center-bundle",
  "version": "1.0.0",
- "generatedAt": "2026-12-09T23:02:35.364Z",
+ "generatedAt": "2026-12-09T23:18:29.802Z",
  "files": [
   {
    "path": "ai-center.json",

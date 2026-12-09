@@ -208,6 +208,26 @@ function agentInvocation(kind, { system, prompt, model, allowAll, extra, hooks }
   if (kind === 'codex') args.push('-');
   return { bin: AGENT_CLIS[kind].bin(), args, input, env: agentEnv(kind), notes, cleanup: () => { if (tmp) fs.rmSync(tmp, { recursive: true, force: true }); } };
 }
+/**
+ * Runs a Check node command in cwd (bash; cmd on Windows). Resolves { code, output, timedOut };
+ * output = stdout + stderr, last 20 000 characters. onLine(text) receives each line as it comes.
+ */
+function runCheckCommand(command, { cwd, timeout, onLine }) {
+  let p;
+  const promise = new Promise((resolve, reject) => {
+    p = spawn(command, { cwd, env: process.env, shell: process.platform === 'win32' ? true : '/bin/bash', stdio: ['ignore', 'pipe', 'pipe'] });
+    let output = ''; let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; p.kill('SIGTERM'); setTimeout(() => { if (p.exitCode === null) p.kill('SIGKILL'); }, 3000); }, (timeout || C.CHECK_TIMEOUT) * 1000);
+    const take = (stream) => { let buf = ''; stream.on('data', (d) => {
+      output += d; if (output.length > 40000) output = output.slice(-20000);
+      buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1); if (l.trim() && onLine) onLine(l); }
+    }); };
+    take(p.stdout); take(p.stderr);
+    p.on('error', (e) => { clearTimeout(timer); reject(e); });
+    p.on('close', (code) => { clearTimeout(timer); resolve({ code: timedOut ? 124 : (code === null ? 1 : code), output: output.slice(-20000), timedOut }); });
+  });
+  return { promise, kill: () => { if (p && p.exitCode === null) p.kill('SIGTERM'); } };
+}
 /* ---------------- live agent output ---------------- */
 const clip = (t, n) => { t = String(t == null ? '' : t).replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
 /** One-line summary of a tool call (Bash command, file path, pattern…). */
@@ -351,6 +371,7 @@ ${c.b('Usage')}  node cli/aic.mjs <command> [options]
                                    Print the E2E runbook of a workflow
   ${c.cy('run')} <workflow> [--input key=value ...] [--provider p] [--model m] [--auto-approve] [--cwd dir] [--write-files dir]
                                    Run a workflow end to end. Output files go to runs/<run>/files/;
+                                   ✔ Check nodes run their command in --cwd (default .);
                                    --write-files also writes them into <dir> (e.g. your repository)
                                    File/folder inputs: --input spec=@docs/spec.md · --input refs=@docs/
                                    Step context files are read from --context-dir (default --cwd or .);
@@ -483,6 +504,14 @@ async function main() {
           if (a.startsWith('c') || a.startsWith('n')) return { approved: false, notes: await ask(c.cy('What needs to change? ')) };
           return { approved: true, notes: await ask(c.dim('Comment (optional): ')) };
         },
+        exec: async ({ command, timeout, log }) => {
+          const cwd = path.resolve(flags.cwd || '.');
+          console.log(`\n${c.m('✔')} ${c.b('Check')} ${c.dim('· in ' + (path.relative(process.cwd(), cwd) || '.'))}\n  ${c.cy('$ ' + command)}`);
+          const t0 = Date.now();
+          const r = await runCheckCommand(command, { cwd, timeout, onLine: (l) => { console.log(c.dim('  │ ' + clip(l, 200))); log({ kind: 'info', text: clip(l, 300) }); } }).promise;
+          console.log((r.code === 0 ? c.g('  ✔ pass') : c.r('  ✖ fail')) + c.dim(` · exit ${r.code}${r.timedOut ? ' (timed out)' : ''} · ${((Date.now() - t0) / 1000).toFixed(1)}s`));
+          return r;
+        },
         choose: async ({ edges, answer, options }) => {
           console.log(c.y('Option not recognized in: ') + c.dim(String(answer).split('\n')[0]));
           options.forEach((o, i) => console.log(`  ${i + 1}. ${o}`));
@@ -584,6 +613,31 @@ function serve() {
           .map((e) => e.name).sort((a, b) => a.localeCompare(b));
         const parent = path.dirname(dir);
         return json(res, 200, { path: dir, parent: parent !== dir ? parent : null, home: os.homedir(), defCwd, isRepo: fs.existsSync(path.join(dir, '.git')), dirs });
+      }
+      // Check nodes: the page names a saved workflow and node; the command is read from this server's library, never sent by the page
+      if (url.pathname === '/api/check' && req.method === 'POST') {
+        if (!String(req.headers['content-type'] || '').startsWith('application/json')) return json(res, 415, { error: 'JSON required' });
+        let body;
+        try { body = JSON.parse(await readBody(req)); } catch (e) { return json(res, 400, { error: 'Invalid JSON' }); }
+        const wf = loadLib().items.find((i) => i.type === 'workflow' && i.id === String(body.workflow || ''));
+        const node = wf && wf.nodes.find((n) => n.id === String(body.node || '') && n.type === 'check');
+        if (!node || !String(node.command || '').trim()) return json(res, 404, { error: `Check «${body.node}» of workflow «${body.workflow}» not found in ${path.relative(process.cwd(), LIB_DIR) || 'library'}. Save the workflow first.` });
+        const cwd = path.resolve(defCwd, String(body.cwd || '.'));
+        if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) return json(res, 400, { error: 'Working folder not found: ' + cwd });
+        const timeout = /^\d+$/.test(String(node.timeout || '')) ? Number(node.timeout) : C.CHECK_TIMEOUT;
+        console.log(c.m('✔') + ' ' + c.b(String(node.title || 'Check')) + c.dim(` in ${cwd}`) + '\n  ' + c.cy('$ ' + node.command));
+        res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
+        res.write(JSON.stringify({ type: 'log', kind: 'tool', text: '$ ' + node.command }) + '\n');
+        let finished = false;
+        const t0 = Date.now();
+        const job = runCheckCommand(node.command, { cwd, timeout, onLine: (l) => { if (!res.writableEnded) res.write(JSON.stringify({ type: 'log', kind: 'info', text: clip(l, 300) }) + '\n'); } });
+        res.on('close', () => { if (!finished) { job.kill(); console.log(c.y('  ⏹ cancelled by the app')); } });
+        job.promise.then((r) => {
+          finished = true;
+          console.log((r.code === 0 ? c.g('  ✔ pass') : c.r('  ✖ fail')) + c.dim(` · exit ${r.code} · ${((Date.now() - t0) / 1000).toFixed(1)}s`));
+          res.end(JSON.stringify({ type: 'done', code: r.code, output: r.output, timedOut: r.timedOut, command: node.command }) + '\n');
+        }, (e) => { finished = true; res.end(JSON.stringify({ type: 'error', error: e.message }) + '\n'); });
+        return;
       }
       if ((url.pathname === '/api/agent' || url.pathname === '/api/copilot') && req.method === 'POST') {
         if (!String(req.headers['content-type'] || '').startsWith('application/json')) return json(res, 415, { error: 'JSON required' });

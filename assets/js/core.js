@@ -214,7 +214,8 @@
       'Each step has one agent, a clear deliverable and an outputKey the next steps can use.',
       'Put human reviews before irreversible or high-impact steps and at business milestones.',
       'Decisions have labelled outputs (yes/no, approved/changes) and a way back for rework.',
-      'Declare inputs with labels and descriptions; reuse library agents, prompts and skills by id.'
+      'Declare inputs with labels and descriptions; reuse library agents, prompts and skills by id.',
+      'Verify with a ✔ Check node (tests, lint, build: exit code decides) instead of asking the AI whether its work is correct; connect «fail» back to the step that fixes it.'
     ]
   };
   const bestPractices = (type) => [...BEST_PRACTICES.all, ...(BEST_PRACTICES[type] || [])];
@@ -226,6 +227,7 @@
     step: { label: 'Step', icon: '⚙', help: 'Work done by an agent/prompt with skills, knowledge and tools.' },
     human: { label: 'Human review', icon: '🧑', help: 'Approval gate. The agent stops until a person approves or requests changes.' },
     condition: { label: 'Decision', icon: '◆', help: 'Branches the flow based on a criterion. Connection labels are the options.' },
+    check: { label: 'Check', icon: '✔', help: 'Runs a command (tests, lint, build). Exit code 0 follows «pass»; anything else follows «fail» and sends the output back as feedback.' },
     end: { label: 'End', icon: '■', help: 'Closes the flow and produces the final deliverable.' },
     note: { label: 'Note', icon: '✎', help: 'Free annotation on the canvas. Not executed.' }
   };
@@ -1253,6 +1255,10 @@
       return `${clock}  ${('+' + fmtOffset(e.ms)).padStart(7)}  ${e.step != null ? ('[' + (e.step + 1) + ']').padEnd(5) : '     '}${text}`;
     }).join('\n');
   }
+  const CHECK_TIMEOUT = 600;
+  const CHECK_OUTPUT_MAX = 12000;
+  /** Outputs of a Check node that run when it fails (anything else runs when it passes). */
+  const isCheckFail = (label) => /fail|\bko\b|error|broken|^no$|\bfix|retry|back|reject|changes?/i.test(String(label || '').trim());
   async function runWorkflow(lib, wf, inputs, hooks) {
     hooks = hooks || {};
     const run = {
@@ -1341,6 +1347,27 @@
           next = chosen ? [chosen] : [];
           step.decision = chosen ? (chosen.label || (nodes[chosen.to] && nodes[chosen.to].title)) : '';
           log('info', '→ ' + (step.decision || 'no option'));
+        } else if (node.type === 'check') {
+          const command = String(node.command || '').trim();
+          if (!command) throw new Error('The check has no command');
+          if (!hooks.exec) throw new Error('This engine cannot run commands: use the CLI or «node cli/aic.mjs serve»');
+          step.command = command;
+          log('tool', '$ ' + command);
+          const timeout = /^\d+$/.test(String(node.timeout || '')) ? Number(node.timeout) : CHECK_TIMEOUT;
+          const res = await hooks.exec({ node, run, step, command, timeout, log: stepLog });
+          const code = res && Number.isInteger(res.code) ? res.code : 1;
+          const passed = code === 0;
+          const tail = String((res && res.output) || '').trim().slice(-CHECK_OUTPUT_MAX);
+          step.exitCode = code;
+          step.decision = passed ? 'pass' : 'fail';
+          step.output = `${passed ? '✅ Passed' : '❌ Failed'} · \`${command}\` · exit code ${code}${res && res.timedOut ? ' (timed out after ' + timeout + 's)' : ''}${tail ? '\n\n```text\n' + tail + '\n```' : ''}`;
+          log(passed ? 'done' : 'warn', `${passed ? '✔ pass' : '✖ fail'} · exit ${code}`);
+          const fails = out[id].filter((e) => isCheckFail(e.label));
+          if (passed) next = out[id].filter((e) => !isCheckFail(e.label));
+          else if (fails.length) {
+            next = fails;
+            next.forEach((e) => { run.feedback[e.to] = `The check «${step.title}» failed: \`${command}\` exited with code ${code}. Find and fix the cause, then finish the step.${tail ? '\n\nOutput (last lines):\n```text\n' + tail.slice(-4000) + '\n```' : ''}`; done.delete(e.to); });
+          } else throw new Error(`Check failed: \`${command}\` exited with code ${code} (connect a «fail» output to retry instead of stopping)`);
         } else if (node.type === 'end') {
           if ((node.instructions || hooks.llmOnEnd) && hooks.llm) {
             const composed = composeStep(lib, wf, Object.assign({}, node, { context: 'all' }), run, { contextFiles: await loadContext(node, step) });
@@ -1484,6 +1511,12 @@
       if (n.type === 'step' && !n.agent && !n.prompt && !n.instructions) add('warn', `${label} has no agent, prompt or instructions.`, n);
       if (n.type === 'condition' && out[n.id].length < 2) add('warn', `${label} is a decision with fewer than 2 outputs.`, n);
       if (n.type === 'condition' && out[n.id].some((e) => !e.label)) add('info', `${label}: label the decision outputs (e.g. «yes» / «no»).`, n);
+      if (n.type === 'check') {
+        if (!String(n.command || '').trim()) add('error', `${label} has no command to run.`, n);
+        if (n.timeout && !/^\d+$/.test(String(n.timeout))) add('error', `${label}: the timeout must be a whole number of seconds.`, n);
+        if (out[n.id].length && !out[n.id].some((e) => isCheckFail(e.label))) add('info', `${label} has no «fail» output: a failing check stops the run. Connect «fail» to the step that should fix it.`, n);
+        if (out[n.id].filter((e) => isCheckFail(e.label)).length && !out[n.id].some((e) => !isCheckFail(e.label))) add('warn', `${label} has no «pass» output.`, n);
+      }
       arr(n.files).forEach((p) => { if (!safeRelPath(render(p, {}, { fallback: 'x' }))) add('error', `${label}: invalid output file path «${p}» (use a relative path without ..).`, n); });
       arr(n.contextFiles).forEach((p) => { if (!safePattern(render(p, {}, { fallback: 'x' }))) add('error', `${label}: invalid context path «${p}» (use a relative path or glob without ..).`, n); });
       if (arr(n.files).length && !['step', 'end'].includes(n.type)) add('warn', `${label}: only steps and the end node can produce output files.`, n);
@@ -1492,7 +1525,7 @@
     (wf.edges || []).forEach((e) => {
       if (!back.has(e.id)) return;
       const src = wf.nodes.find((n) => n.id === e.from);
-      if (src && !['human', 'condition'].includes(src.type)) add('warn', `There is a loop back from «${src.title || src.id}» without a decision or human review: it might never end.`, src);
+      if (src && !['human', 'condition', 'check'].includes(src.type)) add('warn', `There is a loop back from «${src.title || src.id}» without a decision or human review: it might never end.`, src);
     });
     return issues;
   }
@@ -1755,6 +1788,7 @@
       if (n.type === 'start' || n.type === 'end') return `${id}(["${t}"])`;
       if (n.type === 'condition') return `${id}{"${t}"}`;
       if (n.type === 'human') return `${id}[/"🧑 ${t}"/]`;
+      if (n.type === 'check') return `${id}{{"✔ ${t}"}}`;
       return `${id}["${t}"]`;
     };
     const lines = ['flowchart LR'];
@@ -1828,6 +1862,11 @@
       if (n.type === 'start') L2.push('Collect and confirm the inputs. If a required one is missing, ask for it before continuing.', '');
       if (n.instructions) L2.push('**Instructions**', '', String(n.instructions).trim(), '');
       if (n.type === 'condition' && n.question) L2.push(`**Criterion**: ${n.question}`, '');
+      if (n.type === 'check') {
+        L2.push(flavor === 'm365'
+          ? `**✔ Check**: ask someone with the repository to run \`${n.command || ''}\` and tell you whether it succeeded.`
+          : `**✔ Check**: run this command from the repository root${n.timeout ? ' (timeout ' + n.timeout + ' s)' : ''}:\n\n\`\`\`bash\n${n.command || ''}\n\`\`\`\n\nExit code 0 = **pass**; anything else = **fail**. Do not edit the command or skip it. On fail, take the output to the step you go back to and fix the cause.`, '');
+      }
       if (n.type === 'human') L2.push(`**🧑 Checkpoint**: ${n.instructions ? '' : 'Present the previous results and '}STOP until you receive explicit approval.`, '');
       if (r.prompt) {
         const body = convertVars(r.prompt.body, 'plain');
@@ -2153,7 +2192,7 @@
   return {
     VERSION, TYPES, TYPE_ORDER, AUDIENCES, TARGETS, STATUS, PROMPT_MODES, KNOWLEDGE_KINDS, COPILOT_TOOLS, M365_CAPS, MCP_TRANSPORTS,
     HOOK_EVENTS, hookEvent, hookTargets, guardrailHooks, workflowHooks, cursorHookEvent, claudeHooks, copilotHooks, cursorHooks, HOOK_SCRIPT, BEST_PRACTICES, bestPractices, SECRET_RE,
-    NODE_TYPES, FIELDS, BODY_LABEL, DEFAULT_CONFIG, EXPORTERS,
+    NODE_TYPES, isCheckFail, CHECK_TIMEOUT, FIELDS, BODY_LABEL, DEFAULT_CONFIG, EXPORTERS,
     slugify, uniq, arr, today, clone, norm, uid, isEmpty, stableUuid, ownerValues,
     parseYaml, toYaml, parseFrontmatter, stringifyFrontmatter,
     pathFor, classifyPath, itemFromFile, itemToFile, normalizeItem, newItem,

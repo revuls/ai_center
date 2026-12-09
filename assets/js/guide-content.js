@@ -75,6 +75,7 @@ A workflow is a **graph** of connected nodes. You design it by dragging pieces o
 - **⚙ Step** — work done by an **agent** and/or **prompt**, with **skills**, **knowledge** and **MCP tools**.
 - **🧑 Human review** — the flow stops until someone approves. An output labelled **«changes»** says which step to go back to if rejected.
 - **◆ Decision** — branches on a criterion; the **connection labels** are the options (\`yes\` / \`no\`…).
+- **✔ Check** — runs a command (\`npm test\`, lint, build). Exit code 0 follows **«pass»**; anything else follows **«fail»**, and the step you loop back to gets the output as feedback. Deterministic: no AI judgement. Runs with the CLI or \`serve\`; otherwise the Runner asks you for the result.
 - **■ End** — consolidates the final deliverable (optionally with an agent).
 - **✎ Note** — documentation on the canvas.
 

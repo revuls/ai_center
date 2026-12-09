@@ -204,9 +204,10 @@ Rules: use only existing ids (or leave the field empty) and follow these best pr
     {"id": "n1", "type": "step", "title": "…", "agent": "<agent id>", "prompt": "<optional prompt id>", "skills": ["<id>"], "knowledge": ["<id>"], "instructions": "Use {{input}} and {{output_of_another_step}}", "deliverable": "…", "outputKey": "snake_case"},
     {"id": "h1", "type": "human", "title": "Review of …", "instructions": "…"},
     {"id": "c1", "type": "condition", "title": "…", "question": "…"},
+    {"id": "k1", "type": "check", "title": "Run tests", "command": "npm test"},
     {"id": "end", "type": "end", "title": "End", "deliverable": "…"}
   ],
-  "edges": [{"from": "start", "to": "n1"}, {"from": "c1", "to": "n2", "label": "yes"}, {"from": "h1", "to": "n1", "label": "changes"}]
+  "edges": [{"from": "start", "to": "n1"}, {"from": "c1", "to": "n2", "label": "yes"}, {"from": "h1", "to": "n1", "label": "changes"}, {"from": "k1", "to": "h1", "label": "pass"}, {"from": "k1", "to": "n1", "label": "fail"}]
 }`;
     return renderTemplate(WORKFLOW_TEMPLATE_IDS, DEFAULT_WORKFLOW_TEMPLATE, { goal: goal || '(describe the process)', catalog, team_rules: teamRules(), best_practices: bpList('workflow'), output_format });
   }

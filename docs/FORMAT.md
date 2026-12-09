@@ -174,6 +174,7 @@ Every type has a short list of best practices (`BEST_PRACTICES` in `assets/js/co
       "files": ["docs/stories/{{idea_slug}}.md"], "x": 260, "y": 180 },
     { "id": "h1", "type": "human", "title": "Approval", "owner": "PO", "instructions": "…" },
     { "id": "c1", "type": "condition", "title": "OK?", "question": "…", "agent": "…" },
+    { "id": "k1", "type": "check", "title": "Run tests", "command": "npm test", "timeout": 600, "outputKey": "tests" },
     { "id": "end", "type": "end", "title": "End", "instructions": "(optional) consolidation", "deliverable": "…" },
     { "id": "note", "type": "note", "text": "…" }
   ],
@@ -188,6 +189,7 @@ Every type has a short list of best practices (`BEST_PRACTICES` in `assets/js/co
 - **step**: composes the prompt = agent role + global instructions + skills + knowledge + MCP + inputs + previous results (`context`: `prev` | `all` | `none`) + instructions + prompt (with `vars`) + deliverable.
 - **human**: stops. Approve → outputs without a rejection label. Reject → outputs labelled `changes`/`rejected`/`no` (or the previous step) with the feedback.
 - **condition**: the AI answers with one of the output labels on its first line; if it does not match, a person is asked.
+- **check**: runs `command` (bash; cmd on Windows) in the run's working folder (`--cwd` in the CLI, the Runner's working folder with `serve`), with `timeout` seconds (default 600). Exit code 0 follows the outputs not labelled as failure; anything else follows the outputs labelled `fail` (also `ko`, `error`, `fix`, `retry`, `back`, `changes`…) and gives their target the command output as feedback. With no `fail` output, a failing check stops the run. The `serve` bridge only runs commands of saved workflows in its own library (the page sends the workflow and node ids, never a command); without the bridge, the Runner shows the command and asks a person for the result. Exported runbooks tell the agent to run the command and follow pass/fail.
 - **end**: if it has `instructions`, an agent consolidates the final result.
 - **files** (steps and end): files the step must produce, as relative paths (`{{variables}}` allowed). See *Output files* below.
 - **contextFiles** (steps, decisions and end): files or folders the step reads as context. See *Input and context files* below.

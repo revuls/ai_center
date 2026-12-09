@@ -397,6 +397,53 @@
           };
           return callLLM(cfg, composed, ctrl.signal, onEvent).finally(() => clearInterval(timer));
         },
+        exec: async ({ node, step, command, log }) => {
+          if (cfg.provider === 'simulate') { await new Promise((r) => setTimeout(r, 450)); return { code: 0, output: '(simulation: the check passes)' }; }
+          const ICO = { tool: '🔧', info: '·', warn: '⚠' };
+          const lines = h('div', { class: 'agent-log' });
+          const panel = h('div', { class: 'card card-pad' }, h('div', { class: 'row' }, h('span', { class: 'spinner' }), h('b', null, '✔ ' + step.title), h('span', { class: 'muted small' }, ' · running the check…')),
+            h('pre', { class: 'code-view', style: { margin: '10px 0' } }, '$ ' + command), lines);
+          let bridgeError = '';
+          if (wf.id) {
+            setPanel(panel);
+            try {
+              const r = await fetch('/api/check', { method: 'POST', signal: ctrl.signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ workflow: wf.id, node: node.id, cwd: cfg.cwd || undefined }) });
+              const type = r.headers.get('content-type') || '';
+              if (r.ok && type.includes('ndjson')) {
+                const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = ''; let final = null;
+                for (;;) {
+                  const { value, done } = await reader.read();
+                  if (done) break;
+                  buf += dec.decode(value, { stream: true });
+                  let i;
+                  while ((i = buf.indexOf('\n')) >= 0) {
+                    const ev = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1);
+                    if (ev.type === 'log') { log(ev); lines.append(h('div', { class: 'al-line ' + ev.kind }, h('span', null, ICO[ev.kind] || '·'), h('span', null, ev.text))); while (lines.childNodes.length > 300) lines.firstChild.remove(); lines.scrollTop = lines.scrollHeight; }
+                    else final = ev;
+                  }
+                }
+                if (final && final.type === 'error') throw new Error(final.error);
+                if (final && final.command && final.command.trim() !== command) toast('The check ran the saved command, not your unsaved edit: save the workflow to change it.', 'err', 6000);
+                if (final) return { code: final.code, output: final.output, timedOut: final.timedOut };
+              } else if (type.includes('json')) bridgeError = (await r.json()).error || ('HTTP ' + r.status);
+            } catch (e) {
+              if (e.name === 'AbortError') throw e;
+              bridgeError = e.message;
+            }
+          }
+          // No bridge (static file, other server) or the workflow is not saved: a person runs the command
+          const outBox = h('textarea', { class: 'code', rows: 6, placeholder: 'Optional: paste the output (it goes back to the step that fixes the failure)' });
+          const manual = h('div', { class: 'card card-pad', style: { borderColor: 'var(--info)' } },
+            h('div', { class: 'row', style: { marginBottom: '8px' } }, h('span', { style: { fontSize: '20px' } }, '✔'), h('h3', { style: { margin: 0 } }, step.title)),
+            h('div', { class: 'muted small', style: { marginBottom: '8px' } }, bridgeError ? '⚠ ' + bridgeError + ' — run it yourself and report the result.' : 'Run this command in your repository and report the result (start the app with «node cli/aic.mjs serve» to run checks automatically).'),
+            h('div', { class: 'prompt-box' }, h('pre', { class: 'code-view' }, command), h('button', { class: 'btn sm copy', onclick: () => copy(command, 'Command copied') }, 'Copy')),
+            h('div', { class: 'field', style: { marginTop: '10px' } }, h('div', { class: 'lbl' }, 'Output'), outBox),
+            h('div', { class: 'row', style: { justifyContent: 'flex-end' } },
+              btn('❌ It failed', () => pending.resolve({ code: 1, output: outBox.value })),
+              btn('✅ It passed', () => pending.resolve({ code: 0, output: outBox.value }), { cls: 'ok' })));
+          setPanel(manual);
+          return waitUser();
+        },
         human: async ({ node, context, step }) => {
           if (autoApprove && cfg.provider !== 'manual') return { approved: true, notes: 'Approved automatically' };
           const notes = h('textarea', { rows: 3, placeholder: 'Comments / requested changes…' });
