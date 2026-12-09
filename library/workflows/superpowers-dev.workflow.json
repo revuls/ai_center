@@ -1,7 +1,8 @@
 {
   "name": "Superpowers development",
-  "description": "Example workflow built on the Superpowers skills (obra/superpowers): brainstorm a design, write a plan, implement it with TDD, verify, request and handle code review, and finish the branch, with human approvals at the milestones.",
+  "description": "Example workflow built on the Superpowers skills (obra/superpowers): brainstorm a design, write a plan, implement it with TDD, verify, request and handle code review, and finish the branch, with human approvals at the milestones. Use it for features where you want a disciplined design → plan → TDD loop.",
   "icon": "🦸",
+  "hooks": ["block-dangerous-commands", "protect-secret-files"],
   "tags": [
     "dev",
     "superpowers",

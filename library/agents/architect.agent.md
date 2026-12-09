@@ -1,6 +1,6 @@
 ---
 name: Solution Architect
-description: "Designs technical solutions from stories: components, APIs, data, security, risks and implementation plan. Documents decisions as ADRs."
+description: "Designs technical solutions from stories: components, APIs, data, security, risks and implementation plan. Documents decisions as ADRs. Use it after refinement, before implementing a story that touches components, APIs or data."
 icon: 🏗️
 model: Claude Opus 5.5
 tools: [search, usages, fetch, githubRepo]

@@ -22,7 +22,7 @@ Adopt the right role for the task:
 
 | Agent | When to use it | Definition |
 |---|---|---|
-| 🏗️ Solution Architect | Designs technical solutions from stories: components, APIs, data, security, risks and implementation plan. Documents decisions as ADRs. | [`library/agents/architect.agent.md`](library/agents/architect.agent.md) |
+| 🏗️ Solution Architect | Designs technical solutions from stories: components, APIs, data, security, risks and implementation plan. Documents decisions as ADRs. Use it after refinement, before implementing a story that touches components, APIs or data. | [`library/agents/architect.agent.md`](library/agents/architect.agent.md) |
 | 💼 Business Assistant | Business assistant for Copilot M365: summarizes meetings, drafts emails and executive reports, prepares presentations and extracts actions. Designed for Outlook, Teams and Word. | [`library/agents/business-assistant.agent.md`](library/agents/business-assistant.agent.md) |
 | 🔍 Code Reviewer | Reviews diffs and PRs looking for bugs, security, performance and maintainability issues; returns prioritized findings and a verdict. Use it before opening or approving a PR. | [`library/agents/code-reviewer.agent.md`](library/agents/code-reviewer.agent.md) |
 | 🧑‍💻 Developer | Implements code changes following the design and the repo conventions, with tests and clean commits. Use it in agent mode for implementation tasks. | [`library/agents/developer.agent.md`](library/agents/developer.agent.md) |
@@ -41,7 +41,7 @@ When asked to run a workflow, open its runbook and follow it step by step (inclu
 - **From idea to prioritized backlog** — For Product Owners: analyzes an initiative, splits it into stories, defines acceptance criteria and prioritizes with RICE, with business validation. → [`library/workflows/idea-to-backlog.workflow.json`](library/workflows/idea-to-backlog.workflow.json)
 - **From meeting to actions** — Turns a meeting into a summary, an action plan and a ready-to-send follow-up email. Designed for Copilot M365 (Teams and Outlook). → [`library/workflows/meeting-to-actions.workflow.json`](library/workflows/meeting-to-actions.workflow.json)
 - **Announced release** — Prepares a release: technical release notes, an announcement for business/customers and an executive report, with a review before publishing. → [`library/workflows/release-announcement.workflow.json`](library/workflows/release-announcement.workflow.json)
-- **Superpowers development** — Example workflow built on the Superpowers skills (obra/superpowers): brainstorm a design, write a plan, implement it with TDD, verify, request and handle code review, and finish the branch, with human approvals at the milestones. → [`library/workflows/superpowers-dev.workflow.json`](library/workflows/superpowers-dev.workflow.json)
+- **Superpowers development** — Example workflow built on the Superpowers skills (obra/superpowers): brainstorm a design, write a plan, implement it with TDD, verify, request and handle code review, and finish the branch, with human approvals at the milestones. Use it for features where you want a disciplined design → plan → TDD loop. → [`library/workflows/superpowers-dev.workflow.json`](library/workflows/superpowers-dev.workflow.json)
 
 ## Skills
 
@@ -69,6 +69,7 @@ When asked to run a workflow, open its runbook and follow it step by step (inclu
 
 ## Reference knowledge
 
+- [Best practices for AI assets](library/knowledge/ai-asset-best-practices.md) — How to write good prompts, agents, skills, instructions, knowledge, MCP servers, hooks and workflows for the library. Use it when creating, improving or reviewing any library item.
 - [AI autonomy levels](library/knowledge/ai-autonomy-levels.md) — When to let the AI act on its own and when to require human review. Use it when designing workflows and agents.
 - [Communication style](library/knowledge/communication-style.md) — Tone and format for the team's emails, reports and communications to business, customers and leadership.
 - [Definition of Done](library/knowledge/definition-of-done.md) — Criteria a story must meet to be considered done. Use it when implementing, reviewing and validating.
@@ -80,18 +81,18 @@ When asked to run a workflow, open its runbook and follow it step by step (inclu
 - **Acceptance criteria (Gherkin)** — Generates complete Gherkin acceptance criteria for a story, including edge and error cases. → `library/prompts/acceptance-criteria.prompt.md`
 - **Analyze a bug** — Analyzes a bug from symptoms and logs: root cause hypotheses, how to reproduce it, proposed fix and regression test. → `library/prompts/analyze-bug.prompt.md`
 - **Executive email** — Drafts a clear, short email for leadership or customers: what matters first, minimal context and a concrete request. → `library/prompts/executive-email.prompt.md`
-- **Executive report** — Turns data, notes or documents into a one-page executive report: status, achievements, risks and decisions needed. → `library/prompts/executive-report.prompt.md`
+- **Executive report** — Turns data, notes or documents into a one-page executive report: status, achievements, risks and decisions needed. Use it for status updates to leadership or customers. → `library/prompts/executive-report.prompt.md`
 - **Explain code** — Explains what a piece of code does, how it fits into the system and its risks. Ideal for onboarding and legacy code. → `library/prompts/explain-code.prompt.md`
 - **Generate tests** — Generates automated tests for a file or function covering the happy path, edge cases and errors, following the repo conventions. → `library/prompts/generate-tests.prompt.md`
 - **Improve a prompt** — Meta-prompt: analyzes an existing prompt and returns an improved version (role, context, task, format, examples) ready for the library. → `library/prompts/improve-prompt.prompt.md`
 - **Pull Request description** — Writes a PR description from the changes: what, why, how to test it, risks and a Conventional Commits title. → `library/prompts/pr-description.prompt.md`
-- **Prioritize backlog (RICE)** — Prioritizes initiatives or stories with RICE (Reach, Impact, Confidence, Effort) and justifies the proposed order. → `library/prompts/prioritize-backlog.prompt.md`
-- **Refine an idea into stories** — Turns a business idea or need into user stories with acceptance criteria, value and priority. → `library/prompts/refine-idea.prompt.md`
+- **Prioritize backlog (RICE)** — Prioritizes initiatives or stories with RICE (Reach, Impact, Confidence, Effort) and justifies the proposed order. Use it when planning a sprint or a roadmap. → `library/prompts/prioritize-backlog.prompt.md`
+- **Refine an idea into stories** — Turns a business idea or need into user stories with acceptance criteria, value and priority. Use it when a new initiative reaches the backlog. → `library/prompts/refine-idea.prompt.md`
 - **Release notes** — Generates release notes from commits, PRs or stories, adapted to the audience (technical, business or customers). → `library/prompts/release-notes.prompt.md`
-- **Review selected code** — Reviews the selected code (or a diff) and returns prioritized findings with improvement proposals. → `library/prompts/review-code.prompt.md`
+- **Review selected code** — Reviews the selected code (or a diff) and returns prioritized findings with improvement proposals. Use it before opening or approving a PR. → `library/prompts/review-code.prompt.md`
 - **prompt** — Automatically generates slides as JSON for use with the  → `library/prompts/slides.prompt.md`
-- **Meeting summary and actions** — Summarizes a meeting (transcript or notes) into decisions, actions with owner and date, risks and questions. Perfect in Teams with Copilot M365. → `library/prompts/summarize-meeting.prompt.md`
-- **Technical design** — Produces the technical design of a story: components, contracts, data, security, risks and implementation plan. → `library/prompts/technical-design.prompt.md`
+- **Meeting summary and actions** — Summarizes a meeting (transcript or notes) into decisions, actions with owner and date, risks and questions. Perfect in Teams with Copilot M365. Use it right after a meeting. → `library/prompts/summarize-meeting.prompt.md`
+- **Technical design** — Produces the technical design of a story: components, contracts, data, security, risks and implementation plan. Use it before implementing a non-trivial story. → `library/prompts/technical-design.prompt.md`
 - **Test plan** — Creates a test plan for a story or feature: scope, risk-prioritized cases, automation and test data. → `library/prompts/test-plan.prompt.md`
 
 ## Instructions per file type
@@ -99,6 +100,15 @@ When asked to run a workflow, open its runbook and follow it step by step (inclu
 - `src/api/**,**/*controller*,**/*.openapi.*` → **API design**: Guide for designing and changing REST APIs: resources, HTTP codes, versioning, errors and compatibility.
 - `**/*.test.*,**/*.spec.*,**/tests/**,**/__tests__/**` → **How we write tests**: Rules for automated tests: AAA structure, expressive names, isolation and edge-case coverage.
 - `**/*.ts,**/*.tsx` → **TypeScript conventions**: Standards for TypeScript/React code: strict typing, pure functions, error handling and style.
+
+## Automatic hooks
+
+These scripts run automatically on tool events. If one blocks an action, read its reason and adapt instead of working around it:
+
+- **Block dangerous commands** (`preToolUse · Bash`) — Blocks destructive shell commands before the agent runs them: rm -rf of / or home, force push to main, git reset --hard / clean -f and curl | sh. Use it in every repository where agents can run commands.
+- **Lint the AI Center library after edits** (`postToolUse · Edit|Write|MultiEdit`) — After the agent edits a file under library/, runs node cli/aic.mjs lint and sends any errors back to the agent so it fixes them. Use it in AI Center repositories.
+- **Protect secret files** (`preToolUse · Read|Edit|Write|MultiEdit`) — Stops the agent from reading or editing secret files (.env, private keys, *.pem, credentials.json); .example files stay allowed. Use it in repositories that keep local secrets.
+- **Repository context at session start** (`sessionStart`) — At session start, gives the agent the current branch, number of uncommitted files and the last 3 commits. Use it so agents start with an accurate picture of the repository.
 
 ## How to run a workflow of this framework
 

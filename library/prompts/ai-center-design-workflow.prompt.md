@@ -19,6 +19,7 @@ Prefer these existing pieces (by id):
 
 {{catalog}}
 
-Rules: include human reviews at critical points, decisions with labelled outputs, and use only existing ids (or leave the field empty).
+Rules: use only existing ids (or leave the field empty) and follow these best practices:
+{{best_practices}}
 
 {{output_format}}

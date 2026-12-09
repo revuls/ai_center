@@ -10,7 +10,7 @@
 
   const NODE_W = { start: 160, end: 160, note: 220 };
   const nodeW = (n) => NODE_W[n.type] || 230;
-  const ATTACHABLE = { step: ['agent', 'prompt', 'skill', 'knowledge', 'mcp'], condition: ['agent', 'skill', 'knowledge'], end: ['agent', 'skill', 'knowledge'], human: [], start: [], note: [] };
+  const ATTACHABLE = { step: ['agent', 'prompt', 'skill', 'knowledge', 'mcp'], condition: ['agent', 'skill', 'knowledge'], end: ['agent', 'skill', 'knowledge'], human: [], check: [], start: [], note: [] };
 
   V.workflow = function (root, id) {
     const existing = id && id !== 'new' ? S.get('workflow', id) : null;
@@ -99,8 +99,8 @@
         if (!collapsed.has(key) || q) items.forEach((x) => g.append(x));
         palBody.append(g);
       };
-      const ctrl = ['step', 'human', 'condition', 'end', 'start', 'note'].filter((t) => !q || C.norm(C.NODE_TYPES[t].label).includes(q))
-        .map((t) => palItem({ kind: 'control', type: t }, C.NODE_TYPES[t].icon, C.NODE_TYPES[t].label, t === 'human' ? 'var(--warn)' : t === 'condition' ? 'var(--info)' : 'var(--border-strong)', C.NODE_TYPES[t].help));
+      const ctrl = ['step', 'human', 'condition', 'check', 'end', 'start', 'note'].filter((t) => !q || C.norm(C.NODE_TYPES[t].label).includes(q))
+        .map((t) => palItem({ kind: 'control', type: t }, C.NODE_TYPES[t].icon, C.NODE_TYPES[t].label, t === 'human' ? 'var(--warn)' : t === 'condition' ? 'var(--info)' : t === 'check' ? 'var(--ok)' : 'var(--border-strong)', C.NODE_TYPES[t].help));
       group('control', 'Flow control', ctrl);
       ['agent', 'prompt', 'skill', 'knowledge', 'mcp'].forEach((t) => {
         const items = S.all(t).filter((it) => !q || C.norm(it.name + ' ' + it.description + ' ' + it.tags.join(' ')).includes(q))
@@ -172,6 +172,7 @@
       C.arr(n.mcp).forEach((s) => { const it = S.get('mcp', s); chips.push(h('span', { class: 'chip', style: { borderColor: typeColor('mcp') }, title: 'MCP' }, '🔌 ' + (it ? it.name : s + ' ⚠'))); });
       if (n.type === 'condition' && n.question) chips.push(h('span', { class: 'chip', title: n.question }, '❓ ' + n.question.slice(0, 40)));
       if (n.type === 'human') chips.push(h('span', { class: 'chip' }, '⏸ awaits approval'));
+      if (n.type === 'check') chips.push(n.command ? h('span', { class: 'chip mono', title: n.command }, '$ ' + n.command.split('\n')[0].slice(0, 40)) : h('span', { class: 'chip', style: { borderStyle: 'dashed' } }, 'Set the command to run'));
       if (n.outputKey) chips.push(h('span', { class: 'chip accent mono', title: 'Output name' }, '→ {{' + n.outputKey + '}}'));
       if (C.arr(n.contextFiles).length) chips.push(h('span', { class: 'chip mono', title: 'Context files:\n' + C.arr(n.contextFiles).join('\n') }, '📂 ' + (C.arr(n.contextFiles).length === 1 ? C.arr(n.contextFiles)[0] : C.arr(n.contextFiles).length + ' paths')));
       if (C.arr(n.files).length) chips.push(h('span', { class: 'chip mono', title: C.arr(n.files).join('\n') }, '📄 ' + (C.arr(n.files).length === 1 ? C.arr(n.files)[0] : C.arr(n.files).length + ' files')));
@@ -248,7 +249,7 @@
       const r = wrap.getBoundingClientRect();
       const vx = (-view.x / view.k - minX) * s; const vy = (-view.y / view.k - minY) * s;
       const vw = (r.width / view.k) * s; const vh = (r.height / view.k) * s;
-      minimap.innerHTML = `<svg width="${W}" height="${H}">${ns.map((n) => `<rect x="${(n.x - minX) * s}" y="${(n.y - minY) * s}" width="${nodeW(n) * s}" height="${Math.max(4, ((dims[n.id] || {}).h || 70) * s)}" rx="2" fill="${n.type === 'human' ? 'var(--warn)' : n.type === 'condition' ? 'var(--info)' : n.type === 'start' ? 'var(--ok)' : n.type === 'end' ? 'var(--err)' : 'var(--accent)'}" opacity=".6"/>`).join('')}<rect x="${vx}" y="${vy}" width="${vw}" height="${vh}" fill="none" stroke="var(--text-3)" stroke-width="1.2" rx="3"/></svg>`;
+      minimap.innerHTML = `<svg width="${W}" height="${H}">${ns.map((n) => `<rect x="${(n.x - minX) * s}" y="${(n.y - minY) * s}" width="${nodeW(n) * s}" height="${Math.max(4, ((dims[n.id] || {}).h || 70) * s)}" rx="2" fill="${n.type === 'human' ? 'var(--warn)' : n.type === 'condition' ? 'var(--info)' : n.type === 'check' ? 'var(--ok)' : n.type === 'start' ? 'var(--ok)' : n.type === 'end' ? 'var(--err)' : 'var(--accent)'}" opacity=".6"/>`).join('')}<rect x="${vx}" y="${vy}" width="${vw}" height="${vh}" fill="none" stroke="var(--text-3)" stroke-width="1.2" rx="3"/></svg>`;
       minimap.onclick = (e) => {
         const mr = minimap.getBoundingClientRect();
         const cx = (e.clientX - mr.left) / s + minX; const cy = (e.clientY - mr.top) / s + minY;
@@ -323,7 +324,7 @@
           else {
             commit();
             const edge = { id: C.uid('e'), from: d.from.id, to: to.id };
-            if (d.from.type === 'condition') edge.label = suggestLabel(d.from);
+            if (d.from.type === 'condition' || d.from.type === 'check') edge.label = suggestLabel(d.from);
             if (d.from.type === 'human' && wf.edges.some((x) => x.from === d.from.id)) edge.label = 'changes';
             wf.edges.push(edge);
             select({ kind: 'edge', id: edge.id });
@@ -334,7 +335,7 @@
     };
     function suggestLabel(n) {
       const used = wf.edges.filter((e) => e.from === n.id).map((e) => C.norm(e.label));
-      return ['yes', 'no', 'other'].find((l) => !used.includes(C.norm(l))) || '';
+      return (n.type === 'check' ? ['pass', 'fail'] : ['yes', 'no', 'other']).find((l) => !used.includes(C.norm(l))) || '';
     }
     document.addEventListener('mousemove', onMove);
     document.addEventListener('mouseup', onUp);
@@ -393,6 +394,7 @@
         if (payload.type === 'step') n.title = 'New step';
         if (payload.type === 'human') n.instructions = 'Review the previous result. Approve to continue or request changes.';
         if (payload.type === 'condition') n.question = '…?';
+        if (payload.type === 'check') { n.title = 'Run tests'; n.command = 'npm test'; }
       } else {
         const it = S.get(payload.type, payload.id);
         if (!it) return null;
@@ -421,11 +423,11 @@
         const out = wf.edges.filter((e) => e.from === base.id);
         if (out.length === 1 && base.type !== 'condition') {
           const nx = out[0].to; out[0].to = n.id;
-          if (n.type !== 'end') wf.edges.push({ id: C.uid('e'), from: n.id, to: nx });
+          if (n.type !== 'end') wf.edges.push({ id: C.uid('e'), from: n.id, to: nx, label: n.type === 'check' ? 'pass' : undefined });
           const shift = (dims[n.id] ? dims[n.id].w : 230) + 70;
           const after = C.reachable(wf, [nx], true);
           wf.nodes.forEach((m) => { if (after.has(m.id) && m.id !== n.id && m.x >= n.x) m.x += shift; });
-        } else wf.edges.push({ id: C.uid('e'), from: base.id, to: n.id, label: base.type === 'condition' ? suggestLabel(base) : undefined });
+        } else wf.edges.push({ id: C.uid('e'), from: base.id, to: n.id, label: base.type === 'condition' || base.type === 'check' ? suggestLabel(base) : undefined });
         render();
       }
       select({ kind: 'node', id: n.id });
@@ -433,7 +435,7 @@
     function quickAdd(cx, cy, p) {
       const anchor = h('div', { style: { position: 'fixed', left: cx + 'px', top: cy + 'px', width: '1px', height: '1px' } });
       document.body.append(anchor);
-      menu(anchor, ['step', 'human', 'condition', 'end', 'note'].map((t) => ({ icon: C.NODE_TYPES[t].icon, label: C.NODE_TYPES[t].label, desc: C.NODE_TYPES[t].help, onClick: () => { const n = createNode({ kind: 'control', type: t }, p.x - 100, p.y - 30); if (n) select({ kind: 'node', id: n.id }); } })));
+      menu(anchor, ['step', 'human', 'condition', 'check', 'end', 'note'].map((t) => ({ icon: C.NODE_TYPES[t].icon, label: C.NODE_TYPES[t].label, desc: C.NODE_TYPES[t].help, onClick: () => { const n = createNode({ kind: 'control', type: t }, p.x - 100, p.y - 30); if (n) select({ kind: 'node', id: n.id }); } })));
       setTimeout(() => anchor.remove(), 100);
     }
     function select(s, noRender) {
@@ -580,6 +582,18 @@
             h('input', { type: 'text', value: e.label || '', placeholder: 'label', oninput: (ev) => { e.label = ev.target.value; renderEdges(); markDirty(); } }),
             h('span', { class: 'muted small', style: { whiteSpace: 'nowrap' } }, '→ ' + ((node(e.to) || {}).title || e.to))))) : h('div', { class: 'muted small' }, 'Connect at least two outputs from the right ● dot.')));
       }
+      if (n.type === 'check') {
+        E.append(fld('$ Command', txt(n, 'command', { area: true, rows: 3, mono: true, placeholder: 'npm test · npm run lint && npm run build · pytest -q' }), 'Runs from the working folder of the run. Exit code 0 = pass.'));
+        E.append(fld('⏱ Timeout (seconds)', txt(n, 'timeout', { mono: true, placeholder: String(C.CHECK_TIMEOUT) })));
+        E.append(fld('↪ Output name', txt(n, 'outputKey', { mono: true, slug: true, placeholder: 'e.g. test_report' }), 'Lets other steps reference the result and its output as {{name}}.'));
+        const outs = wf.edges.filter((e) => e.from === n.id);
+        E.append(h('div', { class: 'field' }, h('div', { class: 'lbl' }, 'Outputs'),
+          outs.length ? h('div', null, ...outs.map((e) => h('div', { class: 'row', style: { marginBottom: '5px' } },
+            h('span', { class: 'chip', style: { minWidth: '52px', borderColor: C.isCheckFail(e.label) ? 'var(--err)' : 'var(--ok)' } }, C.isCheckFail(e.label) ? '❌ fail' : '✅ pass'),
+            h('input', { type: 'text', value: e.label || '', placeholder: 'pass', oninput: (ev) => { e.label = ev.target.value || undefined; renderEdges(); markDirty(); inspector(); } }),
+            h('span', { class: 'muted small', style: { whiteSpace: 'nowrap' } }, '→ ' + ((node(e.to) || {}).title || e.to))))) : h('div', { class: 'muted small' }, 'Connect «pass» to the next step and «fail» back to the step that fixes it.')));
+        E.append(h('div', { class: 'callout info small' }, '🔁', h('div', null, 'On ', h('b', null, 'fail'), ', the step you loop back to receives the command output as feedback. Without a «fail» output, a failing check stops the run. Runs automatically with the CLI or ', h('code', null, 'node cli/aic.mjs serve'), '; otherwise the Runner asks you for the result.')));
+      }
       if (n.type === 'end') {
         E.append(fld('Final consolidation (optional)', txt(n, 'instructions', { area: true, rows: 4, placeholder: 'If filled in, an agent will generate the final summary with these instructions.' })));
         E.append(fld('Final deliverable', txt(n, 'deliverable', { placeholder: 'e.g. PR ready for review' })));
@@ -599,8 +613,8 @@
       const a = node(e.from); const b = node(e.to);
       inspectorEl.append(h('div', { class: 'muted small', style: { marginBottom: '12px' } }, (a.title || a.id) + ' → ' + (b.title || b.id)));
       const inp = h('input', { type: 'text', value: e.label || '', placeholder: 'no label', oninput: (ev) => { e.label = ev.target.value || undefined; renderEdges(); markDirty(); } });
-      inspectorEl.append(fld('Label', inp, a.type === 'condition' ? 'Decision option that leads down this path.' : a.type === 'human' ? 'Use «changes» for the rejection path.' : 'Opcional.'));
-      inspectorEl.append(h('div', { class: 'chips', style: { marginBottom: '14px' } }, ...['yes', 'no', 'approved', 'changes', 'other'].map((l) => h('span', { class: 'chip', style: { cursor: 'pointer' }, onclick: () => { commit(); e.label = l; inp.value = l; renderEdges(); } }, l))));
+      inspectorEl.append(fld('Label', inp, a.type === 'condition' ? 'Decision option that leads down this path.' : a.type === 'human' ? 'Use «changes» for the rejection path.' : a.type === 'check' ? '«pass» runs when the command succeeds, «fail» when it fails.' : 'Optional.'));
+      inspectorEl.append(h('div', { class: 'chips', style: { marginBottom: '14px' } }, ...(a.type === 'check' ? ['pass', 'fail'] : ['yes', 'no', 'approved', 'changes', 'other']).map((l) => h('span', { class: 'chip', style: { cursor: 'pointer' }, onclick: () => { commit(); e.label = l; inp.value = l; renderEdges(); } }, l))));
       inspectorEl.append(btn('Delete connection', deleteSel, { cls: 'sm danger', icon: 'trash' }));
     }
     function inputsEditor() {
@@ -626,9 +640,9 @@
       const E = inspectorEl;
       const nodesN = wf.nodes.filter((n) => n.type !== 'note').length;
       E.append(h('div', { class: 'muted small', style: { marginBottom: '12px' } }, `${nodesN} nodes · ${wf.edges.length} connections · select a node to configure it`));
-      ['description', 'icon', 'author', 'area', 'tags', 'audience', 'targets', 'status', 'version'].forEach((k) => {
+      ['description', 'hooks', 'icon', 'author', 'area', 'tags', 'audience', 'targets', 'status', 'version'].forEach((k) => {
         const f = C.FIELDS.workflow.find((x) => x.key === k);
-        E.append(h('div', { class: 'field' }, h('div', { class: 'lbl' }, f.label), V.fieldWidget(f, wf, () => { markDirty(); if (k === 'name') nameIn.value = wf.name; })));
+        E.append(h('div', { class: 'field' }, h('div', { class: 'lbl' }, f.label), V.fieldWidget(f, wf, () => { markDirty(); updIssues(); if (k === 'name') nameIn.value = wf.name; }), f.help ? h('div', { class: 'help' }, f.help) : null));
       });
       E.append(h('div', { class: 'field' }, h('div', { class: 'lbl' }, 'ID / file'), h('input', { type: 'text', class: 'mono', value: wf.id || '', placeholder: 'generated on save', disabled: !!existing, oninput: (e) => { wf.id = C.slugify(e.target.value); markDirty(); } }),
         h('div', { class: 'help mono' }, 'library/workflows/' + (wf.id || '…') + '.workflow.json')));
@@ -797,7 +811,7 @@
   function newWorkflowDialog(root) {
     root.append(h('div', { class: 'page' }, h('div', { class: 'empty' }, h('div', { class: 'e-ico' }, '🔀'), 'Creating workflow…')));
     const start = (seed) => { V._wfSeed = seed; AIC.app.route(); };
-    const blank = () => C.newItem('workflow', { name: 'New workflow', description: '', author: S.prefs.author, area: S.prefs.area, targets: ['copilot', 'm365', 'any'] });
+    const blank = () => C.newItem('workflow', { name: 'New workflow', description: '', author: S.prefs.author, area: S.prefs.area, targets: ['copilot', 'm365', 'any'] }, { lib: S.lib });
     const templates = S.all('workflow');
     let closedByChoice = false;
     const choose = (fn) => { closedByChoice = true; m.close(); fn(); };
@@ -835,7 +849,7 @@
       let data;
       try { data = C.parseLooseJson(text); } catch (e) { return 'Invalid JSON: ' + e.message; }
       if (!data || typeof data !== 'object' || Array.isArray(data) || !Array.isArray(data.nodes)) return 'The JSON has no "nodes" list: paste the workflow object returned by the AI';
-      const wf = C.normalizeItem(Object.assign(C.newItem('workflow', { author: S.prefs.author, area: S.prefs.area }), data, { type: 'workflow', id: '' }));
+      const wf = C.normalizeItem(Object.assign(C.newItem('workflow', { author: S.prefs.author, area: S.prefs.area }, { lib: S.lib }), data, { type: 'workflow', id: '' }));
       wf.edges = wf.edges.map((e) => Object.assign({ id: C.uid('e') }, e));
       wf.nodes.forEach((n) => { if (!n.id) n.id = C.uid('n'); if (n.x === undefined) { n.x = 0; n.y = 0; } });
       C.autoLayout(wf);

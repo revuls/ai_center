@@ -1,6 +1,6 @@
 ---
 name: Team rules for AI
-description: "Global rules any AI must follow in this team: language, honesty, security and format."
+description: "Global rules any AI must follow in this team: language, honesty, security and format. Use it as the baseline for every conversation."
 icon: 📏
 global: true
 tags: [governance]

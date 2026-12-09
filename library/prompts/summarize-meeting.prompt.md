@@ -1,6 +1,6 @@
 ---
 name: Meeting summary and actions
-description: Summarizes a meeting (transcript or notes) into decisions, actions with owner and date, risks and questions. Perfect in Teams with Copilot M365.
+description: Summarizes a meeting (transcript or notes) into decisions, actions with owner and date, risks and questions. Perfect in Teams with Copilot M365. Use it right after a meeting.
 icon: 🗒️
 agent: business-assistant
 tags: [business, meetings, m365]

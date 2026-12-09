@@ -1,6 +1,6 @@
 ---
 name: Technical design
-description: "Produces the technical design of a story: components, contracts, data, security, risks and implementation plan."
+description: "Produces the technical design of a story: components, contracts, data, security, risks and implementation plan. Use it before implementing a non-trivial story."
 icon: 📐
 mode: agent
 agent: architect

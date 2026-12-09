@@ -47,11 +47,14 @@ AI Center is the **team framework for working with AI**. It stores in files ever
 | 📏 **Instruction** | Always-on rule (global) or per files (\`applyTo\`) | Code conventions, language, style, security | \`copilot-instructions.md\`, \`*.instructions.md\`, \`CLAUDE.md\`, \`.mdc\` |
 | 📚 **Knowledge** | Business/technical context | Glossary, architecture, DoD, processes | \`docs/ai/knowledge/\`, inline in M365 agents |
 | 🔌 **MCP** | Tool server (Model Context Protocol) | Agents need to act: GitHub, Jira, browser, databases… | \`.vscode/mcp.json\`, \`.github/mcp.json\` (Copilot CLI), \`.mcp.json\`, \`.cursor/mcp.json\` |
+| 🪝 **Hook** | Script that runs automatically on a tool event | Something must **always** happen: block dangerous commands, protect secrets, lint after edits, add context | \`.claude/settings.json\`, \`.github/hooks/\`, \`.cursor/hooks.json\` |
 | 🔀 **Workflow** | E2E flow combining all of the above + human reviews | A multi-step process you want to repeat and automate | \`/wf-*\` runbooks for Copilot and Claude, \`/run-*\` skills for Copilot CLI, M365 guide, CLI |
 
 > **Create them with AI**: every editor has **Generate with AI** (or **Improve with AI** on an existing item). Describe what you need, pick an engine, review the result and save.
 
 ## Golden rules
+
+> Each editor shows the **✅ Best practices** for its type; **Generate with AI** follows them and the **🩺 Quality** card checks them. Details: knowledge *Best practices for AI assets*.
 
 - **Description = when to use it.** Agents (and Copilot) pick skills and agents by reading the description. Write it for them.
 - **One piece, one responsibility.** Three small skills beat one giant agent.
@@ -72,6 +75,7 @@ A workflow is a **graph** of connected nodes. You design it by dragging pieces o
 - **⚙ Step** — work done by an **agent** and/or **prompt**, with **skills**, **knowledge** and **MCP tools**.
 - **🧑 Human review** — the flow stops until someone approves. An output labelled **«changes»** says which step to go back to if rejected.
 - **◆ Decision** — branches on a criterion; the **connection labels** are the options (\`yes\` / \`no\`…).
+- **✔ Check** — runs a command (\`npm test\`, lint, build). Exit code 0 follows **«pass»**; anything else follows **«fail»**, and the step you loop back to gets the output as feedback. Deterministic: no AI judgement. Runs with the CLI or \`serve\`; otherwise the Runner asks you for the result.
 - **■ End** — consolidates the final deliverable (optionally with an agent).
 - **✎ Note** — documentation on the canvas.
 
@@ -315,6 +319,7 @@ library/
   instructions/<id>.instructions.md
   knowledge/<id>.md
   mcp/<id>.mcp.json
+  hooks/<id>.hook.json
   workflows/<id>.workflow.json
 runs/<date>-<workflow or prompt>/run.json + REPORT.md
 \`\`\`

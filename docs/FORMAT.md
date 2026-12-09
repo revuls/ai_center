@@ -44,9 +44,9 @@ Prompts tagged `ai-center-generator` are not exported to AI tools: they are the 
 
 | Id | Used by | Variables |
 |---|---|---|
-| `ai-center-generate-item` | «Generate / Improve with AI» on any item | `{{task}}`, `{{mode}}` (`create`/`improve`), `{{type}}`, `{{type_help}}`, `{{request}}`, `{{reference}}` (current version or a library example), `{{team_rules}}`, `{{output_format}}` |
-| `ai-center-generate-<type>` (optional) | Same, only for one type (`agent`, `skill`, `prompt`, `instruction`, `knowledge`, `mcp`); overrides the one above | Same |
-| `ai-center-design-workflow` | «Design with AI» for workflows | `{{goal}}`, `{{catalog}}` (agents, prompts, skills and knowledge by id), `{{team_rules}}`, `{{output_format}}` |
+| `ai-center-generate-item` | «Generate / Improve with AI» on any item | `{{task}}`, `{{mode}}` (`create`/`improve`), `{{type}}`, `{{type_help}}`, `{{best_practices}}`, `{{request}}`, `{{reference}}` (current version or a library example), `{{team_rules}}`, `{{output_format}}` |
+| `ai-center-generate-<type>` (optional) | Same, only for one type (`agent`, `skill`, `prompt`, `instruction`, `knowledge`, `mcp`, `hook`); overrides the one above | Same |
+| `ai-center-design-workflow` | «Design with AI» for workflows | `{{goal}}`, `{{catalog}}` (agents, prompts, skills and knowledge by id), `{{team_rules}}`, `{{best_practices}}`, `{{output_format}}` |
 
 `{{output_format}}` is the JSON contract the app parses: if you remove it, the app appends it at the end anyway. Deleting a template or marking it `deprecated` falls back to the built-in default. In the «Generate with AI» dialogs, **🔍 Prompt sent to the AI** shows the exact prompt and lets you edit it for a single run.
 
@@ -114,11 +114,52 @@ Extra fields: `kind` (`glossary`, `architecture`, `process`, `guideline`, `domai
 
 Never store secrets: use `${input:NAME}`.
 
+## 🪝 Hook · `hooks/<id>.hook.json`
+
+A script the AI tool runs automatically on a lifecycle event (guardrails, formatting, linting, context).
+
+```json
+{
+  "name": "Block dangerous commands",
+  "description": "Blocks destructive shell commands… Use it in every repository where agents can run commands.",
+  "event": "preToolUse",          // preToolUse | postToolUse | userPromptSubmit | sessionStart | sessionEnd | stop | subagentStop | preCompact | notification | errorOccurred
+  "matcher": "Bash",              // tool events only: regex of tool names
+  "command": "",                  // optional; empty = run "script"
+  "timeout": 10,                  // seconds
+  "script": "#!/usr/bin/env bash\n…" // the editor body
+}
+```
+
+The script reads the event JSON from stdin, exits `0` to continue and `2` with a reason on stderr to block (Claude Code); Copilot and Cursor read a JSON decision (`permissionDecision` / `permission`) on stdout.
+
+| Event | Claude Code | GitHub Copilot | Cursor |
+|---|---|---|---|
+| `preToolUse` | `PreToolUse` | `preToolUse` | `beforeShellExecution` / `beforeMCPExecution` / `beforeReadFile` (by matcher) |
+| `postToolUse` | `PostToolUse` | `postToolUse` | `afterFileEdit` (no matcher or `Edit`/`Write`) |
+| `userPromptSubmit` | `UserPromptSubmit` | `userPromptSubmitted` | `beforeSubmitPrompt` |
+| `sessionStart` / `sessionEnd` | `SessionStart` / `SessionEnd` | `sessionStart` / `sessionEnd` | — |
+| `stop` | `Stop` | — | `stop` |
+| `subagentStop`, `preCompact`, `notification` | ✔ | — | — |
+| `errorOccurred` | — | `errorOccurred` | — |
+
+**In workflows**: list hook ids in the workflow's `hooks` field (*Guardrail hooks* in the editor). The Runner enforces them in every Claude Code step (run-only `--settings`, nothing written to the repository); the `serve` bridge reads them by id from its own library, so the page never sends scripts. New workflows start with every stable hook tagged `guardrail`.
+
+Exported to `.claude/settings.json` + `.claude/hooks/<id>.sh`, `.github/hooks/ai-center.json` + `.github/hooks/scripts/<id>.sh`, `.cursor/hooks.json` + `.cursor/hooks/<id>.sh`. If your repository already has `.claude/settings.json`, merge the `hooks` block instead of overwriting it.
+
+## ✅ Best practices and quality checks
+
+Every type has a short list of best practices (`BEST_PRACTICES` in `assets/js/core.js`, explained in `library/knowledge/ai-asset-best-practices.md`). The same list is:
+
+- sent to the AI in «Generate / Improve with AI» (`{{best_practices}}`),
+- shown in each editor (✅ *Best practices*),
+- checked by `node cli/aic.mjs lint` and the editor's 🩺 *Quality* card where it can be verified automatically (description says when to use it, prompt variables and output format, agent structure, skill length, global instruction size, pinned MCP versions, https, plain-text secrets, hook event/timeout/shebang/dangerous commands).
+
 ## 🔀 Workflow · `workflows/<id>.workflow.json`
 
 ```json
 {
   "name": "…", "description": "…",
+  "hooks": ["block-dangerous-commands", "protect-secret-files"],   // guardrails for every agent step (optional)
   "inputs": [
     { "name": "idea", "label": "Idea", "description": "…", "required": true },
     { "name": "spec", "label": "Spec", "type": "file" },
@@ -133,6 +174,7 @@ Never store secrets: use `${input:NAME}`.
       "files": ["docs/stories/{{idea_slug}}.md"], "x": 260, "y": 180 },
     { "id": "h1", "type": "human", "title": "Approval", "owner": "PO", "instructions": "…" },
     { "id": "c1", "type": "condition", "title": "OK?", "question": "…", "agent": "…" },
+    { "id": "k1", "type": "check", "title": "Run tests", "command": "npm test", "timeout": 600, "outputKey": "tests" },
     { "id": "end", "type": "end", "title": "End", "instructions": "(optional) consolidation", "deliverable": "…" },
     { "id": "note", "type": "note", "text": "…" }
   ],
@@ -147,6 +189,7 @@ Never store secrets: use `${input:NAME}`.
 - **step**: composes the prompt = agent role + global instructions + skills + knowledge + MCP + inputs + previous results (`context`: `prev` | `all` | `none`) + instructions + prompt (with `vars`) + deliverable.
 - **human**: stops. Approve → outputs without a rejection label. Reject → outputs labelled `changes`/`rejected`/`no` (or the previous step) with the feedback.
 - **condition**: the AI answers with one of the output labels on its first line; if it does not match, a person is asked.
+- **check**: runs `command` (bash; cmd on Windows) in the run's working folder (`--cwd` in the CLI, the Runner's working folder with `serve`), with `timeout` seconds (default 600). Exit code 0 follows the outputs not labelled as failure; anything else follows the outputs labelled `fail` (also `ko`, `error`, `fix`, `retry`, `back`, `changes`…) and gives their target the command output as feedback. With no `fail` output, a failing check stops the run. The `serve` bridge only runs commands of saved workflows in its own library (the page sends the workflow and node ids, never a command); without the bridge, the Runner shows the command and asks a person for the result. Exported runbooks tell the agent to run the command and follow pass/fail.
 - **end**: if it has `instructions`, an agent consolidates the final result.
 - **files** (steps and end): files the step must produce, as relative paths (`{{variables}}` allowed). See *Output files* below.
 - **contextFiles** (steps, decisions and end): files or folders the step reads as context. See *Input and context files* below.

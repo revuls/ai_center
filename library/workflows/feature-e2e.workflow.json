@@ -2,6 +2,10 @@
   "name": "Feature end to end",
   "description": "From a business idea to a ready Pull Request: refinement with the PO, technical design, implementation with tests, code review, QA and documentation, with human approvals at the milestones.",
   "icon": "🚀",
+  "hooks": [
+    "block-dangerous-commands",
+    "protect-secret-files"
+  ],
   "tags": [
     "dev",
     "product",

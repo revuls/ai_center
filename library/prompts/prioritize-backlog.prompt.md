@@ -1,6 +1,6 @@
 ---
 name: Prioritize backlog (RICE)
-description: Prioritizes initiatives or stories with RICE (Reach, Impact, Confidence, Effort) and justifies the proposed order.
+description: Prioritizes initiatives or stories with RICE (Reach, Impact, Confidence, Effort) and justifies the proposed order. Use it when planning a sprint or a roadmap.
 icon: 📈
 agent: product-owner
 tags: [product]

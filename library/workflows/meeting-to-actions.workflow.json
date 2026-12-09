@@ -2,6 +2,10 @@
   "name": "From meeting to actions",
   "description": "Turns a meeting into a summary, an action plan and a ready-to-send follow-up email. Designed for Copilot M365 (Teams and Outlook).",
   "icon": "🗒️",
+  "hooks": [
+    "block-dangerous-commands",
+    "protect-secret-files"
+  ],
   "tags": [
     "business",
     "m365",

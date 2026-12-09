@@ -61,6 +61,12 @@ function readTree(dir, prefix = '') {
   return out;
 }
 function loadLib() { return C.libraryFromFiles(readTree(LIB_DIR)); }
+/** Hook items by id from the library on disk (deprecated ones are skipped). */
+function libHooks(ids) {
+  if (!ids || !ids.length) return [];
+  const L = C.indexLib(loadLib());
+  return ids.map((id) => L.get('hook', id)).filter((hk) => hk && hk.status !== 'deprecated');
+}
 /** Relative paths of the text files under `base` (ignored folders skipped). */
 function listFiles(base, prefix = '', out = []) {
   for (const name of fs.readdirSync(path.join(base, prefix))) {
@@ -156,9 +162,9 @@ function agentEnv(kind) {
  * Builds a non-interactive call. allowAll = let the agent edit files and run commands in cwd.
  * Prompts over ~100 KB go through a temp file (argv strings are capped at ~128 KB on Linux).
  */
-function agentInvocation(kind, { system, prompt, model, allowAll, extra }) {
+function agentInvocation(kind, { system, prompt, model, allowAll, extra, hooks }) {
   const full = system ? `${system}\n\n---\n\n${prompt}` : prompt;
-  const args = []; let input; let tmp = null;
+  const args = []; let input; let tmp = null; const notes = [];
   const viaFile = (text) => {
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aic-'));
     const pf = path.join(tmp, 'prompt.md');
@@ -179,15 +185,48 @@ function agentInvocation(kind, { system, prompt, model, allowAll, extra }) {
     // dontAsk: anything that would need approval is denied (reading is fine) · acceptEdits + Bash: edits and commands
     if (allowAll) args.push('--permission-mode', 'acceptEdits', '--allowedTools', 'Bash');
     else args.push('--permission-mode', 'dontAsk');
+    // Workflow guardrails: run-only settings (scripts in a temp folder), the repository is not touched
+    const active = (hooks || []).filter((hk) => C.hookTargets(hk).includes('claude'));
+    if (active.length) {
+      tmp = tmp || fs.mkdtempSync(path.join(os.tmpdir(), 'aic-'));
+      const dir = path.join(tmp, 'hooks'); fs.mkdirSync(dir);
+      active.forEach((hk) => { if (String(hk.body || '').trim()) fs.writeFileSync(path.join(dir, hk.id + '.sh'), hk.body, { mode: 0o755 }); });
+      const cmd = (hk) => String(hk.command || '').trim() || `bash ${JSON.stringify(path.join(dir, hk.id + '.sh'))}`;
+      const sf = path.join(tmp, 'settings.json');
+      fs.writeFileSync(sf, JSON.stringify(C.claudeHooks(active, cmd), null, 2));
+      args.push('--settings', sf);
+      notes.push({ kind: 'info', text: `🛡 guardrails active: ${active.map((hk) => hk.id).join(', ')}` });
+    }
   } else if (kind === 'codex') {
     // exec prints only the final message on stdout (progress goes to stderr); the prompt comes from stdin
     args.push('exec', '--skip-git-repo-check', '--color', 'never', '--sandbox', allowAll ? 'workspace-write' : 'read-only');
     input = full;
   } else throw new Error('Unknown agent CLI: ' + kind);
+  if (kind !== 'claude' && (hooks || []).length) notes.push({ kind: 'warn', text: `guardrail hooks (${hooks.map((hk) => hk.id).join(', ')}) are not applied with ${AGENT_CLIS[kind].label}: only the hooks already in the repository run. Use Claude Code to enforce them.` });
   if (model) args.push(kind === 'codex' ? '-m' : '--model', model);
   if (extra && extra.length) args.push(...extra);
   if (kind === 'codex') args.push('-');
-  return { bin: AGENT_CLIS[kind].bin(), args, input, env: agentEnv(kind), cleanup: () => { if (tmp) fs.rmSync(tmp, { recursive: true, force: true }); } };
+  return { bin: AGENT_CLIS[kind].bin(), args, input, env: agentEnv(kind), notes, cleanup: () => { if (tmp) fs.rmSync(tmp, { recursive: true, force: true }); } };
+}
+/**
+ * Runs a Check node command in cwd (bash; cmd on Windows). Resolves { code, output, timedOut };
+ * output = stdout + stderr, last 20 000 characters. onLine(text) receives each line as it comes.
+ */
+function runCheckCommand(command, { cwd, timeout, onLine }) {
+  let p;
+  const promise = new Promise((resolve, reject) => {
+    p = spawn(command, { cwd, env: process.env, shell: process.platform === 'win32' ? true : '/bin/bash', stdio: ['ignore', 'pipe', 'pipe'] });
+    let output = ''; let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; p.kill('SIGTERM'); setTimeout(() => { if (p.exitCode === null) p.kill('SIGKILL'); }, 3000); }, (timeout || C.CHECK_TIMEOUT) * 1000);
+    const take = (stream) => { let buf = ''; stream.on('data', (d) => {
+      output += d; if (output.length > 40000) output = output.slice(-20000);
+      buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1); if (l.trim() && onLine) onLine(l); }
+    }); };
+    take(p.stdout); take(p.stderr);
+    p.on('error', (e) => { clearTimeout(timer); reject(e); });
+    p.on('close', (code) => { clearTimeout(timer); resolve({ code: timedOut ? 124 : (code === null ? 1 : code), output: output.slice(-20000), timedOut }); });
+  });
+  return { promise, kill: () => { if (p && p.exitCode === null) p.kill('SIGTERM'); } };
 }
 /* ---------------- live agent output ---------------- */
 const clip = (t, n) => { t = String(t == null ? '' : t).replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
@@ -222,6 +261,7 @@ function claudeEvent(o, emit) {
  */
 function runAgent(kind, inv, { cwd, onEvent }) {
   const emit = (e) => { try { onEvent && onEvent(e); } catch (x) { /* listener gone */ } };
+  (inv.notes || []).forEach((n) => emit(Object.assign({ type: 'log' }, n)));
   let p;
   const promise = new Promise((resolve, reject) => {
     p = spawn(inv.bin, inv.args, { cwd, env: inv.env, stdio: [inv.input !== undefined ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
@@ -304,7 +344,7 @@ function makeLLM(provider, runDir) {
         const kind = provider === 'claude-code' ? 'claude' : provider;
         const envArgs = process.env[{ copilot: 'AIC_COPILOT_ARGS', claude: 'AIC_CLAUDE_ARGS', codex: 'AIC_CODEX_ARGS' }[kind]];
         const inv = agentInvocation(kind, { system: composed.system, prompt: composed.user + AGENTIC_NOTE, model,
-          allowAll: envArgs === undefined, extra: envArgs ? envArgs.split(/\s+/).filter(Boolean) : [] });
+          allowAll: envArgs === undefined, extra: envArgs ? envArgs.split(/\s+/).filter(Boolean) : [], hooks: libHooks(composed.hooks) });
         const term = logAgentEvent(Date.now());
         const run = runAgent(kind, inv, { cwd: flags.cwd ? path.resolve(flags.cwd) : process.cwd(), onEvent: (e) => { term(e); if (e.type === 'log' && info.log) info.log(e); } });
         try { return await run.promise; }
@@ -322,7 +362,7 @@ ${c.b('AI Center · CLI')}  ${c.dim('v' + C.VERSION)}
 
 ${c.b('Usage')}  node cli/aic.mjs <command> [options]
 
-  ${c.cy('list')} [type]                      List the library (workflow, agent, prompt, skill, instruction, knowledge, mcp)
+  ${c.cy('list')} [type]                      List the library (workflow, agent, prompt, skill, instruction, knowledge, mcp, hook)
   ${c.cy('lint')}                             Validate the library (exit code 1 on errors)
   ${c.cy('bundle')}                           Regenerate library/library.bundle.js (to open index.html without a server)
   ${c.cy('export')} <target...|all> [--out dir] [--tag t]
@@ -331,6 +371,7 @@ ${c.b('Usage')}  node cli/aic.mjs <command> [options]
                                    Print the E2E runbook of a workflow
   ${c.cy('run')} <workflow> [--input key=value ...] [--provider p] [--model m] [--auto-approve] [--cwd dir] [--write-files dir]
                                    Run a workflow end to end. Output files go to runs/<run>/files/;
+                                   ✔ Check nodes run their command in --cwd (default .);
                                    --write-files also writes them into <dir> (e.g. your repository)
                                    File/folder inputs: --input spec=@docs/spec.md · --input refs=@docs/
                                    Step context files are read from --context-dir (default --cwd or .);
@@ -463,6 +504,14 @@ async function main() {
           if (a.startsWith('c') || a.startsWith('n')) return { approved: false, notes: await ask(c.cy('What needs to change? ')) };
           return { approved: true, notes: await ask(c.dim('Comment (optional): ')) };
         },
+        exec: async ({ command, timeout, log }) => {
+          const cwd = path.resolve(flags.cwd || '.');
+          console.log(`\n${c.m('✔')} ${c.b('Check')} ${c.dim('· in ' + (path.relative(process.cwd(), cwd) || '.'))}\n  ${c.cy('$ ' + command)}`);
+          const t0 = Date.now();
+          const r = await runCheckCommand(command, { cwd, timeout, onLine: (l) => { console.log(c.dim('  │ ' + clip(l, 200))); log({ kind: 'info', text: clip(l, 300) }); } }).promise;
+          console.log((r.code === 0 ? c.g('  ✔ pass') : c.r('  ✖ fail')) + c.dim(` · exit ${r.code}${r.timedOut ? ' (timed out)' : ''} · ${((Date.now() - t0) / 1000).toFixed(1)}s`));
+          return r;
+        },
         choose: async ({ edges, answer, options }) => {
           console.log(c.y('Option not recognized in: ') + c.dim(String(answer).split('\n')[0]));
           options.forEach((o, i) => console.log(`  ${i + 1}. ${o}`));
@@ -504,7 +553,7 @@ async function main() {
     case 'new': {
       const type = pos[0]; const name = pos.slice(1).join(' ');
       if (!C.TYPES[type] || !name) die('Usage: new <type> "<name>"');
-      const it = C.newItem(type, { id: C.slugify(name), name, description: 'TODO: describe when to use it.', body: '# ' + name + '\n\nTODO\n' });
+      const it = C.newItem(type, { id: C.slugify(name), name, description: 'TODO: describe when to use it.', body: type === 'hook' ? '#!/usr/bin/env bash\nset -euo pipefail\ninput="$(cat)"\n# TODO: exit 0 when it does not apply; exit 2 with a reason on stderr to block\nexit 0\n' : '# ' + name + '\n\nTODO\n' }, { lib: loadLib() });
       const f = C.itemToFile(it);
       const full = path.join(LIB_DIR, f.path);
       if (fs.existsSync(full)) die('Already exists: ' + f.path);
@@ -565,6 +614,31 @@ function serve() {
         const parent = path.dirname(dir);
         return json(res, 200, { path: dir, parent: parent !== dir ? parent : null, home: os.homedir(), defCwd, isRepo: fs.existsSync(path.join(dir, '.git')), dirs });
       }
+      // Check nodes: the page names a saved workflow and node; the command is read from this server's library, never sent by the page
+      if (url.pathname === '/api/check' && req.method === 'POST') {
+        if (!String(req.headers['content-type'] || '').startsWith('application/json')) return json(res, 415, { error: 'JSON required' });
+        let body;
+        try { body = JSON.parse(await readBody(req)); } catch (e) { return json(res, 400, { error: 'Invalid JSON' }); }
+        const wf = loadLib().items.find((i) => i.type === 'workflow' && i.id === String(body.workflow || ''));
+        const node = wf && wf.nodes.find((n) => n.id === String(body.node || '') && n.type === 'check');
+        if (!node || !String(node.command || '').trim()) return json(res, 404, { error: `Check «${body.node}» of workflow «${body.workflow}» not found in ${path.relative(process.cwd(), LIB_DIR) || 'library'}. Save the workflow first.` });
+        const cwd = path.resolve(defCwd, String(body.cwd || '.'));
+        if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) return json(res, 400, { error: 'Working folder not found: ' + cwd });
+        const timeout = /^\d+$/.test(String(node.timeout || '')) ? Number(node.timeout) : C.CHECK_TIMEOUT;
+        console.log(c.m('✔') + ' ' + c.b(String(node.title || 'Check')) + c.dim(` in ${cwd}`) + '\n  ' + c.cy('$ ' + node.command));
+        res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
+        res.write(JSON.stringify({ type: 'log', kind: 'tool', text: '$ ' + node.command }) + '\n');
+        let finished = false;
+        const t0 = Date.now();
+        const job = runCheckCommand(node.command, { cwd, timeout, onLine: (l) => { if (!res.writableEnded) res.write(JSON.stringify({ type: 'log', kind: 'info', text: clip(l, 300) }) + '\n'); } });
+        res.on('close', () => { if (!finished) { job.kill(); console.log(c.y('  ⏹ cancelled by the app')); } });
+        job.promise.then((r) => {
+          finished = true;
+          console.log((r.code === 0 ? c.g('  ✔ pass') : c.r('  ✖ fail')) + c.dim(` · exit ${r.code} · ${((Date.now() - t0) / 1000).toFixed(1)}s`));
+          res.end(JSON.stringify({ type: 'done', code: r.code, output: r.output, timedOut: r.timedOut, command: node.command }) + '\n');
+        }, (e) => { finished = true; res.end(JSON.stringify({ type: 'error', error: e.message }) + '\n'); });
+        return;
+      }
       if ((url.pathname === '/api/agent' || url.pathname === '/api/copilot') && req.method === 'POST') {
         if (!String(req.headers['content-type'] || '').startsWith('application/json')) return json(res, 415, { error: 'JSON required' });
         let body;
@@ -574,14 +648,20 @@ function serve() {
         const cwd = path.resolve(defCwd, String(body.cwd || '.'));
         if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) return json(res, 400, { error: 'Working folder not found: ' + cwd });
         if (!String(body.prompt || '').trim()) return json(res, 400, { error: 'Empty prompt' });
-        const inv = agentInvocation(kind, { system: body.system ? String(body.system) : '', prompt: String(body.prompt), model: body.model ? String(body.model) : '', allowAll: !!body.allowAllTools });
+        // Hooks come by id and are read from this server's library: the page never sends scripts to run
+        const ids = Array.isArray(body.hooks) ? body.hooks.map(String) : [];
+        const hooks = libHooks(ids);
+        const inv = agentInvocation(kind, { system: body.system ? String(body.system) : '', prompt: String(body.prompt), model: body.model ? String(body.model) : '', allowAll: !!body.allowAllTools, hooks });
+        const unknown = ids.filter((id) => !hooks.some((hk) => hk.id === id));
+        if (unknown.length) inv.notes.push({ kind: 'warn', text: `hooks not found in ${path.relative(process.cwd(), LIB_DIR) || 'library'}: ${unknown.join(', ')} (the bridge only runs hooks from its own library)` });
         const t0 = Date.now();
         console.log(c.m('◆') + ' ' + c.b(String(body.title || 'step')) + c.dim(` · ${AGENT_CLIS[kind].label} in ${cwd}${body.allowAllTools ? ' · all tools allowed' : ''}`));
         const termLog = logAgentEvent(t0);
         const stream = !!body.stream;
-        const run = runAgent(kind, inv, { cwd, onEvent: (e) => { termLog(e); if (stream && !res.writableEnded) res.write(JSON.stringify(e) + '\n'); } });
         // stream: NDJSON events ({type:'log'}…) and a final {type:'done', output} or {type:'error', error}
+        // Headers first: runAgent emits its start notes (guardrails…) synchronously
         if (stream) res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
+        const run = runAgent(kind, inv, { cwd, onEvent: (e) => { termLog(e); if (stream && !res.writableEnded) res.write(JSON.stringify(e) + '\n'); } });
         let done = false;
         res.on('close', () => { if (!done) { run.kill(); console.log(c.y('  ⏹ cancelled by the app')); } });
         const finish = (ok, payload) => {

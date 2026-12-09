@@ -1,6 +1,6 @@
 ---
 name: Refine an idea into stories
-description: Turns a business idea or need into user stories with acceptance criteria, value and priority.
+description: Turns a business idea or need into user stories with acceptance criteria, value and priority. Use it when a new initiative reaches the backlog.
 icon: 🎯
 mode: agent
 agent: product-owner

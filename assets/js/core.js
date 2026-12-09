@@ -46,9 +46,13 @@
     mcp: {
       key: 'mcp', label: 'MCP Tools', singular: 'MCP server', dir: 'mcp', ext: '.mcp.json', format: 'json', icon: '🔌',
       help: 'Model Context Protocol servers that give agents tools (GitHub, Jira, browser, databases…). Exported to .vscode/mcp.json, .mcp.json or .cursor/mcp.json.'
+    },
+    hook: {
+      key: 'hook', label: 'Hooks', singular: 'Hook', dir: 'hooks', ext: '.hook.json', format: 'json', icon: '🪝',
+      help: 'Deterministic scripts the AI tool runs automatically on lifecycle events (before/after a tool, on prompt submit, session start/end…): guardrails, formatting, linting, context. Exported to .claude/settings.json, .github/hooks/ and .cursor/hooks.json.'
     }
   };
-  const TYPE_ORDER = ['workflow', 'agent', 'prompt', 'skill', 'instruction', 'knowledge', 'mcp'];
+  const TYPE_ORDER = ['workflow', 'agent', 'prompt', 'skill', 'instruction', 'knowledge', 'mcp', 'hook'];
 
   const AUDIENCES = [
     { value: 'all', label: 'Everyone' },
@@ -108,11 +112,122 @@
     { value: 'sse', label: 'sse (remote, legacy)' }
   ];
 
+  /**
+   * Hook lifecycle events (canonical name → native name per tool; null = not supported there).
+   * Claude Code: .claude/settings.json · GitHub Copilot (cloud agent + CLI): .github/hooks/*.json (version 1) · Cursor: .cursor/hooks.json (version 1).
+   * Cursor has no generic tool events: preToolUse/postToolUse map by matcher (see cursorHookEvent).
+   */
+  const HOOK_EVENTS = [
+    { value: 'preToolUse', label: 'Before a tool runs (can block it)', claude: 'PreToolUse', copilot: 'preToolUse', cursor: 'tool', matcher: true, blocking: true },
+    { value: 'postToolUse', label: 'After a tool runs', claude: 'PostToolUse', copilot: 'postToolUse', cursor: 'tool', matcher: true },
+    { value: 'userPromptSubmit', label: 'When the user submits a prompt', claude: 'UserPromptSubmit', copilot: 'userPromptSubmitted', cursor: 'beforeSubmitPrompt', blocking: true },
+    { value: 'sessionStart', label: 'Session start (add context)', claude: 'SessionStart', copilot: 'sessionStart', cursor: null },
+    { value: 'sessionEnd', label: 'Session end (clean up, log)', claude: 'SessionEnd', copilot: 'sessionEnd', cursor: null },
+    { value: 'stop', label: 'When the agent finishes its answer', claude: 'Stop', copilot: null, cursor: 'stop', blocking: true },
+    { value: 'subagentStop', label: 'When a subagent finishes', claude: 'SubagentStop', copilot: null, cursor: null, blocking: true },
+    { value: 'preCompact', label: 'Before the context is compacted', claude: 'PreCompact', copilot: null, cursor: null },
+    { value: 'notification', label: 'When the tool notifies the user', claude: 'Notification', copilot: null, cursor: null },
+    { value: 'errorOccurred', label: 'When an error occurs', claude: null, copilot: 'errorOccurred', cursor: null }
+  ];
+  const hookEvent = (v) => HOOK_EVENTS.find((e) => e.value === v) || null;
+  /** Native Cursor event of a hook, or null when Cursor has no equivalent. */
+  function cursorHookEvent(hk) {
+    const ev = hookEvent(hk.event);
+    if (!ev || !ev.cursor) return null;
+    if (ev.cursor !== 'tool') return ev.cursor;
+    const m = String(hk.matcher || '');
+    if (hk.event === 'preToolUse') {
+      if (/bash|shell|exec|command|terminal/i.test(m)) return 'beforeShellExecution';
+      if (/mcp/i.test(m)) return 'beforeMCPExecution';
+      if (/read/i.test(m)) return 'beforeReadFile';
+      return null;
+    }
+    return !m || /edit|write/i.test(m) ? 'afterFileEdit' : null;
+  }
+  /** Targets (claude, copilot, cursor) a hook can be exported to. */
+  function hookTargets(hk) {
+    const ev = hookEvent(hk.event);
+    if (!ev) return [];
+    return ['claude', 'copilot', 'cursor'].filter((t) => (t === 'cursor' ? !!cursorHookEvent(hk) : !!ev[t]));
+  }
+
+  /**
+   * Best practices per item type. Single source used by «Generate with AI» ({{best_practices}}),
+   * the editor (✅ Best practices card) and lint (🩺 Quality). Keep each rule short and checkable.
+   */
+  const BEST_PRACTICES = {
+    all: [
+      'The description says WHAT it does and WHEN to use it ("Use it when…"): people and agents choose by reading it.',
+      'One item, one responsibility: split instead of building a do-everything item.',
+      'Be specific and concrete: imperative voice, numbered steps, explicit output format, no filler.',
+      'Never include secrets, credentials or real personal data; use placeholders such as ${input:NAME}.',
+      'Do not invent facts: write TODO or ask when information is missing, and label assumptions.'
+    ],
+    prompt: [
+      'Structure: role → context → task → requirements/constraints → output format.',
+      'Put everything that changes between uses in {{variables}} with a hint ({{name: hint}}); keep the rest fixed.',
+      'Define the output format explicitly (sections, table, JSON shape, length).',
+      'Add a short example (few-shot) when the format or tone is not obvious.',
+      'Tell the model what to do when input is missing or ambiguous (ask, or state assumptions).'
+    ],
+    agent: [
+      'Body sections: Mission, How you work (numbered steps), Rules/limits, Output format, When to hand off.',
+      'Least privilege: declare only the tools it needs; read-only roles get no edit/run tools.',
+      'Attach skills, knowledge and MCP by id instead of pasting their content (they are appended on export).',
+      'Say when to stop and ask a human (irreversible actions, missing information, low confidence).',
+      'Add handoffs to the next agent of the process and, for Copilot M365, 3-6 conversation starters.'
+    ],
+    skill: [
+      'Description in third person with concrete triggers: "Use when …" (max 1024 characters).',
+      'Keep SKILL.md under ~500 lines; move long reference material to references/ files and link them.',
+      'Procedure as numbered steps plus a quality checklist and at least one example.',
+      'Put deterministic work in scripts/ (with a shebang) instead of describing it in prose.',
+      'Include common mistakes / red flags so the agent knows what to avoid.'
+    ],
+    instruction: [
+      'Short, imperative, verifiable bullets grouped by topic: they are loaded on every request.',
+      'Scope with applyTo globs; only rules that truly apply everywhere should be global.',
+      'Explain the why in a few words when a rule is not obvious; include a do/don\'t example for tricky ones.',
+      'Do not duplicate what linters and formatters already enforce.'
+    ],
+    knowledge: [
+      'Factual reference, not instructions: definitions, tables, diagrams, decisions with dates.',
+      'Name the source and the owner; keep it current (stale knowledge misleads agents).',
+      'Use headings so agents can find the relevant section; one topic per document.',
+      'Write TODO where real data is missing instead of inventing it.'
+    ],
+    mcp: [
+      'Prefer official servers; pin package versions (npx pkg@x.y.z) for reproducible setups.',
+      'Secrets only as ${input:NAME} or environment variables, never in the file.',
+      'Least privilege: read-only tokens/scopes unless the agent must write; limit the exposed tools.',
+      'Usage notes: what it is for, setup, authentication and 2-3 example requests.'
+    ],
+    hook: [
+      'Use hooks for what must ALWAYS happen (guardrails, format, lint, audit); use instructions for what the AI should decide.',
+      'Keep the logic in the versioned script (body), make it fast and set a timeout (seconds).',
+      'Fail safe and quiet: exit 0 when the hook does not apply; to block, exit 2 with a clear reason on stderr.',
+      'Read the event JSON from stdin defensively (no jq dependency required) and quote every shell variable.',
+      'Narrow it with a matcher (e.g. Bash, Edit|Write); remember Copilot ignores matchers, so the script must filter too.',
+      'Never send data to external services or print secrets; hooks run with the user\'s permissions.'
+    ],
+    workflow: [
+      'Each step has one agent, a clear deliverable and an outputKey the next steps can use.',
+      'Put human reviews before irreversible or high-impact steps and at business milestones.',
+      'Decisions have labelled outputs (yes/no, approved/changes) and a way back for rework.',
+      'Declare inputs with labels and descriptions; reuse library agents, prompts and skills by id.',
+      'Verify with a ✔ Check node (tests, lint, build: exit code decides) instead of asking the AI whether its work is correct; connect «fail» back to the step that fixes it.'
+    ]
+  };
+  const bestPractices = (type) => [...BEST_PRACTICES.all, ...(BEST_PRACTICES[type] || [])];
+  /** Common secret formats (GitHub, OpenAI/Anthropic, AWS, Slack, private keys…). */
+  const SECRET_RE = /(gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|\bsk-(?:ant-)?[A-Za-z0-9_-]{20,}|\bAKIA[0-9A-Z]{16}\b|\bxox[abprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)/;
+
   const NODE_TYPES = {
     start: { label: 'Start', icon: '▶', help: 'Entry point. Receives the workflow inputs.' },
     step: { label: 'Step', icon: '⚙', help: 'Work done by an agent/prompt with skills, knowledge and tools.' },
     human: { label: 'Human review', icon: '🧑', help: 'Approval gate. The agent stops until a person approves or requests changes.' },
     condition: { label: 'Decision', icon: '◆', help: 'Branches the flow based on a criterion. Connection labels are the options.' },
+    check: { label: 'Check', icon: '✔', help: 'Runs a command (tests, lint, build). Exit code 0 follows «pass»; anything else follows «fail» and sends the output back as feedback.' },
     end: { label: 'End', icon: '■', help: 'Closes the flow and produces the final deliverable.' },
     note: { label: 'Note', icon: '✎', help: 'Free annotation on the canvas. Not executed.' }
   };
@@ -171,7 +286,15 @@
       F('env', 'Environment variables', 'kv', { help: 'Use ${input:NAME} to ask the user for secrets (never store secrets in files).' }),
       F('headers', 'HTTP headers', 'kv'),
       ...TAIL],
-    workflow: [...HEAD, ...TAIL]
+    hook: [...HEAD,
+      F('event', 'Event', 'select', { options: HOOK_EVENTS.map((e) => ({ value: e.value, label: e.label })), help: 'When it runs. Not every tool supports every event: see «How it exports».' }),
+      F('matcher', 'Matcher (tools)', 'text', { placeholder: 'Bash · Edit|Write · mcp__github__.*', help: 'Tool events only: regex of tool names (Claude Code). Copilot ignores it (the script must filter); Cursor uses it to pick the event.' }),
+      F('command', 'Command (optional)', 'text', { placeholder: 'Empty = run the script below', help: 'Leave empty to run the script of this hook. Otherwise the exact command to run from the repository root.' }),
+      F('timeout', 'Timeout (seconds)', 'text', { placeholder: '30' }),
+      ...TAIL],
+    workflow: [...HEAD,
+      F('hooks', 'Guardrail hooks', 'refs', { ref: 'hook', help: 'Active in every agent step of a run (Claude Code engine). Use them for what must never happen: dangerous commands, reading secrets…' }),
+      ...TAIL]
   };
   const BODY_LABEL = {
     prompt: 'Prompt template',
@@ -180,6 +303,7 @@
     instruction: 'Instructions',
     knowledge: 'Content',
     mcp: 'Usage notes',
+    hook: 'Hook script (bash)',
     workflow: 'Workflow notes / README'
   };
 
@@ -408,6 +532,7 @@
     if ((m = p.match(/(?:^|\/)([^/]+)\.agent\.md$/i))) return { type: 'agent', id: m[1] };
     if ((m = p.match(/(?:^|\/)([^/]+)\.instructions\.md$/i))) return { type: 'instruction', id: m[1] };
     if ((m = p.match(/(?:^|\/)([^/]+)\.mcp\.json$/i))) return { type: 'mcp', id: m[1] };
+    if ((m = p.match(/(?:^|\/)([^/]+)\.hook\.json$/i))) return { type: 'hook', id: m[1] };
     if ((m = p.match(/(?:^|\/)([^/]+)\.workflow\.json$/i))) return { type: 'workflow', id: m[1] };
     if ((m = p.match(/^knowledge\/(.+)\.md$/i))) return { type: 'knowledge', id: m[1].replace(/\//g, '--') };
     if (p === 'ai-center.json') return { type: 'config' };
@@ -434,6 +559,7 @@
       item.edges = Array.isArray(item.edges) ? item.edges : [];
     }
     if (t === 'mcp' && !item.transport) item.transport = item.url ? 'http' : 'stdio';
+    if (t === 'hook') { if (!item.event) item.event = 'preToolUse'; if (item.timeout !== undefined && item.timeout !== null) item.timeout = String(item.timeout); }
     return item;
   }
 
@@ -445,8 +571,10 @@
       let data = {};
       try { data = JSON.parse(text); } catch (e) { data = { name: c.id, description: '⚠ Invalid JSON: ' + e.message }; }
       item = Object.assign({}, data, { type: c.type, id: c.id });
-      item.body = data.notes || '';
-      delete item.notes;
+      // Hooks keep their script in "script" (the editor body); other JSON items keep notes
+      const bodyKey = c.type === 'hook' ? 'script' : 'notes';
+      item.body = data[bodyKey] || '';
+      delete item[bodyKey];
     } else if (c.type === 'skill') {
       const { data, body } = parseFrontmatter(text);
       const meta = data.metadata && typeof data.metadata === 'object' ? data.metadata : {};
@@ -479,7 +607,8 @@
       if (t === 'workflow') {
         Object.assign(out, data, { inputs: item.inputs || [], nodes: item.nodes || [], edges: item.edges || [] });
       } else Object.assign(out, data);
-      if (item.body) out.notes = item.body;
+      if (t === 'hook' && out.timeout && /^\d+$/.test(String(out.timeout))) out.timeout = Number(out.timeout);
+      if (item.body) out[t === 'hook' ? 'script' : 'notes'] = item.body;
       content = JSON.stringify(out, null, 2) + '\n';
     } else if (t === 'skill') {
       const meta = {};
@@ -642,7 +771,16 @@
       of: (type) => (lib.items || []).filter((i) => i.type === type)
     };
   }
-  function newItem(type, partial) {
+  /** Stable hooks tagged «guardrail»: the default safety net of new workflows. */
+  function guardrailHooks(lib) {
+    return (lib.items || []).filter((i) => i.type === 'hook' && i.status === 'stable' && arr(i.tags).includes('guardrail'));
+  }
+  /** Hook items a workflow run applies (ids that exist and are not deprecated). */
+  function workflowHooks(lib, wf) {
+    const L = indexLib(lib);
+    return arr(wf && wf.hooks).map((id) => L.get('hook', id)).filter((x) => x && x.status !== 'deprecated');
+  }
+  function newItem(type, partial, opts) {
     const base = { type, id: '', name: '', description: '', body: '', status: 'draft', version: '1.0.0', updated: today() };
     const it = normalizeItem(Object.assign(base, partial || {}));
     if (type === 'workflow' && !it.nodes.length) {
@@ -652,7 +790,9 @@
       ];
       it.inputs = [{ name: 'goal', label: 'Goal', description: 'What do you want to achieve?', required: true }];
     }
+    if (type === 'workflow' && !partial?.hooks && opts && opts.lib) it.hooks = guardrailHooks(opts.lib).map((x) => x.id);
     if (type === 'mcp' && !partial?.transport) it.transport = 'stdio';
+    if (type === 'hook' && !partial?.timeout) it.timeout = '30';
     return it;
   }
   /** Known values of an ownership field ('author' | 'area'): the workspace list plus what items already use. */
@@ -670,7 +810,7 @@
       }
       if (it.type === 'prompt' && type === 'agent' && it.agent === id) out.push(it);
       if (it.type === 'workflow') {
-        const hit = it.nodes.some((n) => (type === 'agent' && n.agent === id) || (type === 'prompt' && n.prompt === id) ||
+        const hit = (type === 'hook' && arr(it.hooks).includes(id)) || it.nodes.some((n) => (type === 'agent' && n.agent === id) || (type === 'prompt' && n.prompt === id) ||
           (type === 'skill' && arr(n.skills).includes(id)) || (type === 'knowledge' && arr(n.knowledge).includes(id)) || (type === 'mcp' && arr(n.mcp).includes(id)));
         if (hit) out.push(it);
       }
@@ -1072,7 +1212,8 @@
       prompt: r.prompt ? r.prompt.id : null,
       skills: r.skills.map((s) => s.id), knowledge: r.knowledge.map((k) => k.id), mcp: r.mcp.map((m) => m.id),
       model: (r.agent && r.agent.model) || (r.prompt && r.prompt.model) || '',
-      files: outFiles
+      files: outFiles,
+      hooks: workflowHooks(lib, wf).map((x) => x.id)
     };
   }
   /** Composed prompt for using an agent on its own (outside workflows). */
@@ -1114,6 +1255,10 @@
       return `${clock}  ${('+' + fmtOffset(e.ms)).padStart(7)}  ${e.step != null ? ('[' + (e.step + 1) + ']').padEnd(5) : '     '}${text}`;
     }).join('\n');
   }
+  const CHECK_TIMEOUT = 600;
+  const CHECK_OUTPUT_MAX = 12000;
+  /** Outputs of a Check node that run when it fails (anything else runs when it passes). */
+  const isCheckFail = (label) => /fail|\bko\b|error|broken|^no$|\bfix|retry|back|reject|changes?/i.test(String(label || '').trim());
   async function runWorkflow(lib, wf, inputs, hooks) {
     hooks = hooks || {};
     const run = {
@@ -1202,6 +1347,27 @@
           next = chosen ? [chosen] : [];
           step.decision = chosen ? (chosen.label || (nodes[chosen.to] && nodes[chosen.to].title)) : '';
           log('info', '→ ' + (step.decision || 'no option'));
+        } else if (node.type === 'check') {
+          const command = String(node.command || '').trim();
+          if (!command) throw new Error('The check has no command');
+          if (!hooks.exec) throw new Error('This engine cannot run commands: use the CLI or «node cli/aic.mjs serve»');
+          step.command = command;
+          log('tool', '$ ' + command);
+          const timeout = /^\d+$/.test(String(node.timeout || '')) ? Number(node.timeout) : CHECK_TIMEOUT;
+          const res = await hooks.exec({ node, run, step, command, timeout, log: stepLog });
+          const code = res && Number.isInteger(res.code) ? res.code : 1;
+          const passed = code === 0;
+          const tail = String((res && res.output) || '').trim().slice(-CHECK_OUTPUT_MAX);
+          step.exitCode = code;
+          step.decision = passed ? 'pass' : 'fail';
+          step.output = `${passed ? '✅ Passed' : '❌ Failed'} · \`${command}\` · exit code ${code}${res && res.timedOut ? ' (timed out after ' + timeout + 's)' : ''}${tail ? '\n\n```text\n' + tail + '\n```' : ''}`;
+          log(passed ? 'done' : 'warn', `${passed ? '✔ pass' : '✖ fail'} · exit ${code}`);
+          const fails = out[id].filter((e) => isCheckFail(e.label));
+          if (passed) next = out[id].filter((e) => !isCheckFail(e.label));
+          else if (fails.length) {
+            next = fails;
+            next.forEach((e) => { run.feedback[e.to] = `The check «${step.title}» failed: \`${command}\` exited with code ${code}. Find and fix the cause, then finish the step.${tail ? '\n\nOutput (last lines):\n```text\n' + tail.slice(-4000) + '\n```' : ''}`; done.delete(e.to); });
+          } else throw new Error(`Check failed: \`${command}\` exited with code ${code} (connect a «fail» output to retry instead of stopping)`);
         } else if (node.type === 'end') {
           if ((node.instructions || hooks.llmOnEnd) && hooks.llm) {
             const composed = composeStep(lib, wf, Object.assign({}, node, { context: 'all' }), run, { contextFiles: await loadContext(node, step) });
@@ -1326,6 +1492,8 @@
     const add = (level, msg, node) => issues.push({ level, type: 'workflow', id: wf.id, name: wf.name, msg, node: node ? node.id : undefined });
     const ex = execNodes(wf);
     if (!ex.length) { add('warn', 'The workflow is empty.'); return issues; }
+    arr(wf.hooks).forEach((id) => { if (!L.get('hook', id)) add('error', `Missing hook: ${id}`); });
+    if (!arr(wf.hooks).length && guardrailHooks(lib).length && ex.some((n) => n.type === 'step')) add('info', 'No guardrail hooks: agent steps that run commands have no safety net. Add them in the workflow properties.');
     if (!ex.some((n) => n.type === 'start')) add('warn', 'It has no Start node.');
     if (!ex.some((n) => n.type === 'end')) add('info', 'It has no End node (recommended to consolidate the deliverable).');
     const { out, inc } = wfMaps(wf);
@@ -1343,6 +1511,12 @@
       if (n.type === 'step' && !n.agent && !n.prompt && !n.instructions) add('warn', `${label} has no agent, prompt or instructions.`, n);
       if (n.type === 'condition' && out[n.id].length < 2) add('warn', `${label} is a decision with fewer than 2 outputs.`, n);
       if (n.type === 'condition' && out[n.id].some((e) => !e.label)) add('info', `${label}: label the decision outputs (e.g. «yes» / «no»).`, n);
+      if (n.type === 'check') {
+        if (!String(n.command || '').trim()) add('error', `${label} has no command to run.`, n);
+        if (n.timeout && !/^\d+$/.test(String(n.timeout))) add('error', `${label}: the timeout must be a whole number of seconds.`, n);
+        if (out[n.id].length && !out[n.id].some((e) => isCheckFail(e.label))) add('info', `${label} has no «fail» output: a failing check stops the run. Connect «fail» to the step that should fix it.`, n);
+        if (out[n.id].filter((e) => isCheckFail(e.label)).length && !out[n.id].some((e) => !isCheckFail(e.label))) add('warn', `${label} has no «pass» output.`, n);
+      }
       arr(n.files).forEach((p) => { if (!safeRelPath(render(p, {}, { fallback: 'x' }))) add('error', `${label}: invalid output file path «${p}» (use a relative path without ..).`, n); });
       arr(n.contextFiles).forEach((p) => { if (!safePattern(render(p, {}, { fallback: 'x' }))) add('error', `${label}: invalid context path «${p}» (use a relative path or glob without ..).`, n); });
       if (arr(n.files).length && !['step', 'end'].includes(n.type)) add('warn', `${label}: only steps and the end node can produce output files.`, n);
@@ -1351,7 +1525,7 @@
     (wf.edges || []).forEach((e) => {
       if (!back.has(e.id)) return;
       const src = wf.nodes.find((n) => n.id === e.from);
-      if (src && !['human', 'condition'].includes(src.type)) add('warn', `There is a loop back from «${src.title || src.id}» without a decision or human review: it might never end.`, src);
+      if (src && !['human', 'condition', 'check'].includes(src.type)) add('warn', `There is a loop back from «${src.title || src.id}» without a decision or human review: it might never end.`, src);
     });
     return issues;
   }
@@ -1365,8 +1539,9 @@
       if (seen[key]) add('error', 'Duplicate ID.');
       seen[key] = true;
       if (!it.description || it.description.length < 15) add('warn', 'Add a clear description (when to use it): it helps people and agents pick it.');
-      if (it.type !== 'workflow' && !String(it.body || '').trim() && it.type !== 'mcp') add('warn', 'The content is empty.');
-      if (it.status === 'deprecated') add('info', 'Marked as deprecated.');      if (it.type === 'agent') {
+      if (it.type !== 'workflow' && !String(it.body || '').trim() && it.type !== 'mcp' && it.type !== 'hook') add('warn', 'The content is empty.');
+      if (it.status === 'deprecated') add('info', 'Marked as deprecated.');
+      if (it.type === 'agent') {
         it.skills.forEach((s) => { if (!L.get('skill', s)) add('error', `Missing skill: ${s}`); });
         it.knowledge.forEach((s) => { if (!L.get('knowledge', s)) add('error', `Missing knowledge: ${s}`); });
         it.mcp.forEach((s) => { if (!L.get('mcp', s)) add('error', `Missing MCP server: ${s}`); });
@@ -1390,9 +1565,60 @@
           if (/(token|key|secret|password|pwd)/i.test(k) && v && !/\$\{/.test(String(v))) add('error', `«${k}» looks like a plain-text secret. Use \${input:${k}} or an environment variable.`);
         });
       }
+      if (it.type === 'hook') lintHook(it, add);
       if (it.type === 'workflow') issues.push(...validateWorkflow(lib, it));
+      lintBestPractices(it, add);
     });
     return issues;
+  }
+  /** Hook-specific validation: event, command/script, timeout, portability and dangerous commands. */
+  function lintHook(it, add) {
+    const ev = hookEvent(it.event);
+    if (!ev) { add('error', `Unknown event «${it.event}». Use one of: ${HOOK_EVENTS.map((e) => e.value).join(', ')}.`); return; }
+    const script = String(it.body || '');
+    if (!script.trim() && !String(it.command || '').trim()) add('error', 'A hook needs a script (body) or a command.');
+    if (it.timeout && !/^\d+$/.test(String(it.timeout))) add('error', 'The timeout must be a whole number of seconds.');
+    if (!it.timeout) add('info', 'Set a timeout (seconds) so a stuck hook cannot block the agent.');
+    if (it.matcher && !ev.matcher) add('info', `«${ev.value}» does not use a matcher: it will be ignored.`);
+    if (ev.matcher && !it.matcher) add('info', 'No matcher: it runs on every tool call. Narrow it (e.g. Bash, Edit|Write) unless that is intended.');
+    if (ev.matcher && it.matcher && hookTargets(it).includes('copilot') && !/tool_?name/i.test(script)) add('info', 'Copilot ignores matchers: make the script check the tool name itself.');
+    const missing = ['claude', 'copilot', 'cursor'].filter((t) => !hookTargets(it).includes(t));
+    if (missing.length) add('info', `Not exported to ${missing.join(', ')}: no equivalent event${it.event === 'preToolUse' || it.event === 'postToolUse' ? ' for this matcher' : ''}.`);
+    if (script.trim()) {
+      if (!/^#!/.test(script)) add('info', 'Start the script with a shebang (#!/usr/bin/env bash).');
+      if (/\brm\s+-[a-z]*r[a-z]*f?\s+(\/|~|\$HOME)(\s|$)/.test(script) || /curl[^|\n]*\|\s*(ba)?sh/.test(script)) add('warn', 'The script contains a destructive or remote-execution command (rm -rf /, curl | sh). Review it carefully.');
+      if (/(^|[;&|(]|\$\()\s*(curl|wget|Invoke-WebRequest)\s/m.test(script)) add('info', 'The script calls the network: make sure no code, prompts or secrets leave the machine.');
+    }
+  }
+  /** Best-practice checks (BEST_PRACTICES) that can be verified automatically. */
+  function lintBestPractices(it, add) {
+    const body = String(it.body || '');
+    const desc = String(it.description || '');
+    const gen = it.type === 'prompt' && arr(it.tags).includes('ai-center-generator');
+    const texts = [body, desc, ...Object.values(Object.assign({}, it.env, it.headers)), it.command || '', it.url || ''].map(String);
+    if (texts.some((t) => SECRET_RE.test(t))) add('error', 'Looks like a real secret (token, API key or private key). Remove it and use ${input:NAME} or an environment variable.');
+    if (desc.length >= 15 && !gen && it.type !== 'knowledge' && !/\b(use|when|before|after|for|to)\b/i.test(desc)) add('info', 'Say when to use it in the description ("Use it when…").');
+    if (String(it.name || '').length > 60) add('info', 'Shorten the name (max ~60 characters).');
+    const lines = body.split('\n').length;
+    if (it.type === 'prompt' && !gen && body.trim()) {
+      if (!extractVars(body).length && !/\$\{(selection|file)\}/.test(body)) add('info', 'No {{variables}}: add them for the parts that change between uses.');
+      if (!/output|format|deliver|structure|include|return|respond|answer|table|template/i.test(body) && !/^\s*(\d+\.|#{1,3}\s)/m.test(body)) add('info', 'Define the expected output format.');
+    }
+    if (it.type === 'agent' && body.trim()) {
+      if (body.trim().length < 300) add('warn', 'The agent instructions are very short: add mission, how it works, rules and output format.');
+      if (!/^#{1,3}\s/m.test(body)) add('info', 'Structure the instructions with headings (Mission, How you work, Rules, Output format).');
+      if (!/output|format|deliver|structure|template|report|respond|answer/i.test(body)) add('info', 'Describe the output format the agent must produce.');
+    }
+    if (it.type === 'skill') {
+      if (lines > 500) add('warn', `SKILL.md has ${lines} lines (recommended < 500): move reference material to references/ files.`);
+      if (!/\buse\b|\bwhen\b/i.test(desc)) add('warn', 'Skill descriptions must say when to use them ("Use when…"): agents load skills by matching it.');
+    }
+    if (it.type === 'instruction' && it.global && body.length > 4000) add('warn', `Global instructions are ${body.length} characters long and load on every request: keep them under ~4000.`);
+    if (it.type === 'knowledge' && /(^|[^`])\bTODO\b(?!`)/m.test(body)) add('info', 'Has TODOs: complete them with real information.');
+    if (it.type === 'mcp') {
+      if (it.transport === 'stdio' && it.command === 'npx' && arr(it.args).some((a) => /^(@[\w.-]+\/)?[\w.-]+$/.test(a) && !/^-/.test(a) && /server|mcp/i.test(a))) add('info', 'Pin the package version (pkg@x.y.z) for reproducible setups.');
+      if (it.url && /^http:\/\//i.test(it.url) && !/localhost|127\.0\.0\.1/.test(it.url)) add('warn', 'Use https for remote MCP servers.');
+    }
   }
 
   /* ------------------------------------------------------------------ *
@@ -1441,6 +1667,50 @@
       }
     };
     return P[flavor] || P.generic;
+  }
+  /** Where each tool keeps hook scripts and how it calls them from the repository root. */
+  const HOOK_SCRIPT = {
+    claude: { path: (id) => `.claude/hooks/${id}.sh`, run: (id) => `bash "$CLAUDE_PROJECT_DIR/.claude/hooks/${id}.sh"` },
+    copilot: { path: (id) => `.github/hooks/scripts/${id}.sh`, run: (id) => `bash .github/hooks/scripts/${id}.sh` },
+    cursor: { path: (id) => `.cursor/hooks/${id}.sh`, run: (id) => `bash .cursor/hooks/${id}.sh` },
+    generic: { path: (id) => `ai/hooks/${id}.sh`, run: (id) => `bash ai/hooks/${id}.sh` }
+  };
+  const hookCommand = (hk, flavor) => String(hk.command || '').trim() || HOOK_SCRIPT[flavor].run(hk.id);
+  const hookScriptFiles = (list, flavor) => list.filter((hk) => String(hk.body || '').trim()).map((hk) => ({ path: HOOK_SCRIPT[flavor].path(hk.id), content: String(hk.body).replace(/\s+$/, '') + '\n' }));
+  const hookTimeout = (hk) => (/^\d+$/.test(String(hk.timeout || '')) ? Number(hk.timeout) : undefined);
+  /** Claude Code: { hooks } block of .claude/settings.json (merge it into an existing settings file). */
+  function claudeHooks(list, commandFor) {
+    const out = {};
+    list.filter((hk) => hookTargets(hk).includes('claude')).forEach((hk) => {
+      const ev = hookEvent(hk.event);
+      const groups = (out[ev.claude] = out[ev.claude] || []);
+      const matcher = ev.matcher ? (hk.matcher || '') : undefined;
+      let g = groups.find((x) => x.matcher === matcher);
+      if (!g) { g = matcher === undefined ? { hooks: [] } : { matcher, hooks: [] }; groups.push(g); }
+      const h = { type: 'command', command: commandFor ? commandFor(hk) : hookCommand(hk, 'claude') };
+      if (hookTimeout(hk)) h.timeout = hookTimeout(hk);
+      g.hooks.push(h);
+    });
+    return { hooks: out };
+  }
+  /** GitHub Copilot (cloud agent + CLI): .github/hooks/<file>.json, version 1. */
+  function copilotHooks(list) {
+    const out = {};
+    list.filter((hk) => hookTargets(hk).includes('copilot')).forEach((hk) => {
+      const e = { type: 'command', bash: hookCommand(hk, 'copilot') };
+      if (hookTimeout(hk)) e.timeoutSec = hookTimeout(hk);
+      (out[hookEvent(hk.event).copilot] = out[hookEvent(hk.event).copilot] || []).push(e);
+    });
+    return { version: 1, hooks: out };
+  }
+  /** Cursor: .cursor/hooks.json, version 1. */
+  function cursorHooks(list) {
+    const out = {};
+    list.filter((hk) => hookTargets(hk).includes('cursor')).forEach((hk) => {
+      const ev = cursorHookEvent(hk);
+      (out[ev] = out[ev] || []).push({ command: hookCommand(hk, 'cursor') });
+    });
+    return { version: 1, hooks: out };
   }
   function rel(from, to) {
     const a = from.split('/').slice(0, -1); const b = to.split('/');
@@ -1518,6 +1788,7 @@
       if (n.type === 'start' || n.type === 'end') return `${id}(["${t}"])`;
       if (n.type === 'condition') return `${id}{"${t}"}`;
       if (n.type === 'human') return `${id}[/"🧑 ${t}"/]`;
+      if (n.type === 'check') return `${id}{{"✔ ${t}"}}`;
       return `${id}["${t}"]`;
     };
     const lines = ['flowchart LR'];
@@ -1555,6 +1826,12 @@
         `7. When finished, create \`${runDir}/SUMMARY.md\` with deliverables, decisions, risks and next steps.`,
         '8. Do not make up data: if essential information is missing, ask for it.', '');
     }
+    const guard = workflowHooks(lib, wf);
+    if (guard.length && flavor !== 'm365') {
+      L2.push('## Guardrails', '', 'These hooks protect this workflow (exported with the library hooks). If one blocks an action, follow its reason instead of working around it:', '');
+      guard.forEach((x) => L2.push(`- **${x.name}** — ${x.description}`));
+      L2.push('');
+    }
     if ((wf.inputs || []).length) {
       L2.push('## Inputs', '');
       wf.inputs.forEach((i) => {
@@ -1585,6 +1862,11 @@
       if (n.type === 'start') L2.push('Collect and confirm the inputs. If a required one is missing, ask for it before continuing.', '');
       if (n.instructions) L2.push('**Instructions**', '', String(n.instructions).trim(), '');
       if (n.type === 'condition' && n.question) L2.push(`**Criterion**: ${n.question}`, '');
+      if (n.type === 'check') {
+        L2.push(flavor === 'm365'
+          ? `**✔ Check**: ask someone with the repository to run \`${n.command || ''}\` and tell you whether it succeeded.`
+          : `**✔ Check**: run this command from the repository root${n.timeout ? ' (timeout ' + n.timeout + ' s)' : ''}:\n\n\`\`\`bash\n${n.command || ''}\n\`\`\`\n\nExit code 0 = **pass**; anything else = **fail**. Do not edit the command or skip it. On fail, take the output to the step you go back to and fix the cause.`, '');
+      }
       if (n.type === 'human') L2.push(`**🧑 Checkpoint**: ${n.instructions ? '' : 'Present the previous results and '}STOP until you receive explicit approval.`, '');
       if (r.prompt) {
         const body = convertVars(r.prompt.body, 'plain');
@@ -1641,6 +1923,12 @@
     if (pr.length) { L.push('## Reusable prompts', ''); pr.forEach((p) => L.push(`- **${p.name}** — ${p.description} → \`${P.prompt(p.id)}\``)); L.push(''); }
     const sc = by('instruction').filter((i) => !i.global);
     if (sc.length) { L.push('## Instructions per file type', ''); sc.forEach((i) => L.push(`- \`${i.applyTo || '**'}\` → **${i.name}**: ${i.description}`)); L.push(''); }
+    const hk = by('hook');
+    if (hk.length) {
+      L.push('## Automatic hooks', '', 'These scripts run automatically on tool events. If one blocks an action, read its reason and adapt instead of working around it:', '');
+      hk.forEach((x) => L.push(`- **${x.name}** (\`${x.event}${x.matcher ? ' · ' + x.matcher : ''}\`) — ${x.description}`));
+      L.push('');
+    }
     return L.join('\n');
   }
   function m365Instructions(lib, a) {
@@ -1710,6 +1998,11 @@
         workflowRunbook(lib, w, 'copilot-cli', { selfPath: skillPath })));
       add(`docs/ai/workflows/${w.id}.workflow.json`, itemToFile(w).content);
     });
+    const hooks = by('hook').filter((hk) => hookTargets(hk).includes('copilot'));
+    if (hooks.length) {
+      add('.github/hooks/ai-center.json', JSON.stringify(copilotHooks(hooks), null, 2) + '\n');
+      hookScriptFiles(hooks, 'copilot').forEach((f) => add(f.path, f.content));
+    }
     add('AGENTS.md', agentsMd(lib, 'copilot', opts));
     return files;
   }
@@ -1739,6 +2032,12 @@
     const mcps = by('mcp');
     if (mcps.length) add('.mcp.json', JSON.stringify(mcpServers(mcps, 'claude'), null, 2) + '\n');
     by('workflow').forEach((w) => add(P.workflow(w.id), fmFile({ description: `E2E workflow: ${w.name}`, 'argument-hint': (w.inputs || []).map((i) => `[${i.name}]`).join(' ') || undefined }, workflowRunbook(lib, w, 'claude'))));
+    const hooks = by('hook').filter((hk) => hookTargets(hk).includes('claude'));
+    if (hooks.length) {
+      // Project settings shared with the team. If the repo already has one, merge this "hooks" block into it.
+      add('.claude/settings.json', JSON.stringify(claudeHooks(hooks), null, 2) + '\n');
+      hookScriptFiles(hooks, 'claude').forEach((f) => add(f.path, f.content));
+    }
     add('AGENTS.md', agentsMd(lib, 'claude', opts));
     return files;
   }
@@ -1760,6 +2059,11 @@
     const mcps = by('mcp');
     if (mcps.length) add('.cursor/mcp.json', JSON.stringify(mcpServers(mcps, 'cursor'), null, 2) + '\n');
     by('workflow').forEach((w) => add(P.workflow(w.id), workflowRunbook(lib, w, 'cursor')));
+    const hooks = by('hook').filter((hk) => hookTargets(hk).includes('cursor'));
+    if (hooks.length) {
+      add('.cursor/hooks.json', JSON.stringify(cursorHooks(hooks), null, 2) + '\n');
+      hookScriptFiles(hooks, 'cursor').forEach((f) => add(f.path, f.content));
+    }
     add('AGENTS.md', agentsMd(lib, 'cursor', opts));
     return files;
   }
@@ -1863,14 +2167,15 @@
     });
     by('knowledge').forEach((k) => add(P.knowledge(k.id), `# ${k.name}\n\n${k.body.trim()}\n`));
     by('workflow').forEach((w) => add(P.workflow(w.id), workflowRunbook(lib, w, 'generic')));
+    hookScriptFiles(by('hook'), 'generic').forEach((f) => add(f.path, f.content));
     add('AGENTS.md', agentsMd(lib, 'generic', opts));
     return files;
   }
   const EXPORTERS = {
-    copilot: { label: 'GitHub Copilot', desc: '.github/ (instructions, prompts, agents, skills, mcp.json), .vscode/mcp.json, AGENTS.md; workflows as /wf-* (VS Code) and /run-* skills (Copilot CLI)', fn: exportCopilot },
+    copilot: { label: 'GitHub Copilot', desc: '.github/ (instructions, prompts, agents, skills, hooks, mcp.json), .vscode/mcp.json, AGENTS.md; workflows as /wf-* (VS Code) and /run-* skills (Copilot CLI)', fn: exportCopilot },
     m365: { label: 'Copilot M365', desc: 'Declarative agents (manifest + declarativeAgent.json + icons), Agent Builder guide, prompts and guided workflows', fn: exportM365 },
-    claude: { label: 'Claude Code', desc: 'CLAUDE.md, .claude/agents, .claude/commands, .claude/skills, .mcp.json', fn: exportClaude },
-    cursor: { label: 'Cursor', desc: '.cursor/rules/*.mdc, .cursor/commands, .cursor/mcp.json', fn: exportCursor },
+    claude: { label: 'Claude Code', desc: 'CLAUDE.md, .claude/agents, .claude/commands, .claude/skills, .claude/settings.json (hooks), .mcp.json', fn: exportClaude },
+    cursor: { label: 'Cursor', desc: '.cursor/rules/*.mdc, .cursor/commands, .cursor/hooks.json, .cursor/mcp.json', fn: exportCursor },
     generic: { label: 'Any AI', desc: 'ai/ with plain-text prompts and system prompts, runbooks and AGENTS.md', fn: exportGeneric }
   };
   function exportTargets(lib, targets, opts) {
@@ -1886,7 +2191,8 @@
 
   return {
     VERSION, TYPES, TYPE_ORDER, AUDIENCES, TARGETS, STATUS, PROMPT_MODES, KNOWLEDGE_KINDS, COPILOT_TOOLS, M365_CAPS, MCP_TRANSPORTS,
-    NODE_TYPES, FIELDS, BODY_LABEL, DEFAULT_CONFIG, EXPORTERS,
+    HOOK_EVENTS, hookEvent, hookTargets, guardrailHooks, workflowHooks, cursorHookEvent, claudeHooks, copilotHooks, cursorHooks, HOOK_SCRIPT, BEST_PRACTICES, bestPractices, SECRET_RE,
+    NODE_TYPES, isCheckFail, CHECK_TIMEOUT, FIELDS, BODY_LABEL, DEFAULT_CONFIG, EXPORTERS,
     slugify, uniq, arr, today, clone, norm, uid, isEmpty, stableUuid, ownerValues,
     parseYaml, toYaml, parseFrontmatter, stringifyFrontmatter,
     pathFor, classifyPath, itemFromFile, itemToFile, normalizeItem, newItem,

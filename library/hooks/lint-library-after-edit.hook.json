@@ -1,0 +1,25 @@
+{
+  "name": "Lint the AI Center library after edits",
+  "description": "After the agent edits a file under library/, runs node cli/aic.mjs lint and sends any errors back to the agent so it fixes them. Use it in AI Center repositories.",
+  "icon": "🩺",
+  "event": "postToolUse",
+  "matcher": "Edit|Write|MultiEdit",
+  "timeout": 60,
+  "tags": [
+    "ai-center",
+    "quality"
+  ],
+  "audience": [
+    "dev"
+  ],
+  "targets": [
+    "claude",
+    "copilot",
+    "cursor"
+  ],
+  "status": "stable",
+  "version": "1.0.0",
+  "author": "AI Center",
+  "updated": "2026-12-09",
+  "script": "#!/usr/bin/env bash\n# After the agent edits a file under library/, validates the AI Center library and reports errors back to the agent.\nset -euo pipefail\ninput=\"$(cat)\"\ngrep -q 'library/' <<<\"$input\" || exit 0\n\nroot=\"${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}\"\ncd \"$root\"\n[ -f cli/aic.mjs ] || exit 0\n\nif ! out=\"$(node cli/aic.mjs lint 2>&1)\"; then\n  printf 'The AI Center library has errors after your edit. Fix them (format: docs/FORMAT.md):\\n%s\\n' \"$(grep -E '^(.\\[[0-9;]*m)?ERROR' <<<\"$out\" || echo \"$out\")\" >&2\n  exit 2\nfi\nexit 0\n"
+}

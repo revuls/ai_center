@@ -138,6 +138,9 @@
 
 **What a {{type}} is**: {{type_help}}
 
+**Best practices for a {{type}}** (follow all of them):
+{{best_practices}}
+
 **Request**:
 """
 {{request}}
@@ -158,7 +161,8 @@ Prefer these existing pieces (by id):
 
 {{catalog}}
 
-Rules: include human reviews at critical points, decisions with labelled outputs, and use only existing ids (or leave the field empty).
+Rules: use only existing ids (or leave the field empty) and follow these best practices:
+{{best_practices}}
 
 {{output_format}}`;
   const itemTemplateIds = (type) => ['ai-center-generate-' + type, 'ai-center-generate-item'];
@@ -200,11 +204,12 @@ Rules: include human reviews at critical points, decisions with labelled outputs
     {"id": "n1", "type": "step", "title": "…", "agent": "<agent id>", "prompt": "<optional prompt id>", "skills": ["<id>"], "knowledge": ["<id>"], "instructions": "Use {{input}} and {{output_of_another_step}}", "deliverable": "…", "outputKey": "snake_case"},
     {"id": "h1", "type": "human", "title": "Review of …", "instructions": "…"},
     {"id": "c1", "type": "condition", "title": "…", "question": "…"},
+    {"id": "k1", "type": "check", "title": "Run tests", "command": "npm test"},
     {"id": "end", "type": "end", "title": "End", "deliverable": "…"}
   ],
-  "edges": [{"from": "start", "to": "n1"}, {"from": "c1", "to": "n2", "label": "yes"}, {"from": "h1", "to": "n1", "label": "changes"}]
+  "edges": [{"from": "start", "to": "n1"}, {"from": "c1", "to": "n2", "label": "yes"}, {"from": "h1", "to": "n1", "label": "changes"}, {"from": "k1", "to": "h1", "label": "pass"}, {"from": "k1", "to": "n1", "label": "fail"}]
 }`;
-    return renderTemplate(WORKFLOW_TEMPLATE_IDS, DEFAULT_WORKFLOW_TEMPLATE, { goal: goal || '(describe the process)', catalog, team_rules: teamRules(), output_format });
+    return renderTemplate(WORKFLOW_TEMPLATE_IDS, DEFAULT_WORKFLOW_TEMPLATE, { goal: goal || '(describe the process)', catalog, team_rules: teamRules(), best_practices: bpList('workflow'), output_format });
   }
 
   /**
@@ -243,6 +248,8 @@ Rules: include human reviews at critical points, decisions with labelled outputs
     };
   }
 
+  const bpList = (type) => C.bestPractices(type).map((r) => '- ' + r).join('\n');
+
   /* ---------- library items ---------- */
   const SKIP = new Set(['author', 'area', 'updated', 'version', 'status', 'targets', 'model', 'sharepointUrls']);
   const GUIDE = {
@@ -251,7 +258,8 @@ Rules: include human reviews at critical points, decisions with labelled outputs
     skill: 'The SKILL.md content without frontmatter: when to use it, a step-by-step procedure, checklists, examples and common mistakes.',
     instruction: 'Rules the AI must always follow, as concise bullet points grouped by topic.',
     knowledge: 'A reference document in Markdown (sections, tables, definitions). Write TODO where you lack real information instead of inventing facts.',
-    mcp: 'Usage notes in Markdown: what the server is for, setup, authentication and example requests.'
+    mcp: 'Usage notes in Markdown: what the server is for, setup, authentication and example requests.',
+    hook: 'The bash script (not Markdown), starting with #!/usr/bin/env bash and set -euo pipefail. It reads the event JSON from stdin (Claude Code: tool_name/tool_input; Copilot: toolName/toolArgs; Cursor: command/file_path), exits 0 when it does not apply, and to block exits 2 with the reason on stderr. No jq dependency, no network calls.'
   };
   function fieldSpec(f) {
     const ids = (t) => S.all(t).map((i) => i.id);
@@ -296,6 +304,7 @@ Rules: include human reviews at critical points, decisions with labelled outputs
       mode: hasCurrent ? 'improve' : 'create',
       type: one,
       type_help: T.help,
+      best_practices: bpList(type),
       request,
       reference,
       team_rules: teamRules(),
@@ -338,7 +347,8 @@ Rules: include human reviews at critical points, decisions with labelled outputs
         skill: 'e.g. How we write database migrations: naming, reversibility, data backfills and the review checklist.',
         instruction: 'e.g. Rules for writing Python: type hints, ruff formatting, pytest conventions and error handling.',
         knowledge: 'e.g. Our release process: environments, branching, approvals and rollback.',
-        mcp: 'e.g. The PostgreSQL MCP server, read-only, for querying the analytics database.'
+        mcp: 'e.g. The PostgreSQL MCP server, read-only, for querying the analytics database.',
+        hook: 'e.g. Before any shell command, block git push --force to main and explain the safe alternative.'
       }[type] || '',
       build: (request) => itemPrompt(type, request, hasCurrent ? draft : null),
       apply: (text) => {
@@ -351,5 +361,5 @@ Rules: include human reviews at critical points, decisions with labelled outputs
     });
   }
 
-  AIC.ai = { ENGINES, engineConfig, enginePanel, callEngine, aiDialog, generateItem, itemPrompt, itemPatch, workflowPrompt, promptPreview, GENERATOR_TAG };
+  AIC.ai = { bpList, ENGINES, engineConfig, enginePanel, callEngine, aiDialog, generateItem, itemPrompt, itemPatch, workflowPrompt, promptPreview, GENERATOR_TAG };
 })();
