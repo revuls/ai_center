@@ -144,6 +144,8 @@ The script reads the event JSON from stdin, exits `0` to continue and `2` with a
 
 **In workflows**: list hook ids in the workflow's `hooks` field (*Guardrail hooks* in the editor). The Runner enforces them in every Claude Code step (run-only `--settings`, nothing written to the repository); the `serve` bridge reads them by id from its own library, so the page never sends scripts. New workflows start with every stable hook tagged `guardrail`.
 
+**In a step**: a step's `hooks` field adds hooks for that step only (e.g. lint after edits in the implementation step, stricter rules in a deploy step). They are applied **on top of** the workflow guardrails: a step can never switch a guardrail off. Only agent steps take hooks (Claude Code engine). In exported files every library hook is installed for the whole repository, so per-step scoping only exists in the Runner; runbooks list each step's own hooks.
+
 Exported to `.claude/settings.json` + `.claude/hooks/<id>.sh`, `.github/hooks/ai-center.json` + `.github/hooks/scripts/<id>.sh`, `.cursor/hooks.json` + `.cursor/hooks/<id>.sh`. If your repository already has `.claude/settings.json`, merge the `hooks` block instead of overwriting it.
 
 ## ✅ Best practices and quality checks
@@ -168,7 +170,7 @@ Every type has a short list of best practices (`BEST_PRACTICES` in `assets/js/co
   "nodes": [
     { "id": "start", "type": "start", "title": "Start", "x": 40, "y": 200 },
     { "id": "n1", "type": "step", "title": "Refine", "agent": "product-owner", "prompt": "refine-idea",
-      "skills": [], "knowledge": [], "mcp": [], "instructions": "Use {{idea}}", "deliverable": "…",
+      "skills": [], "knowledge": [], "mcp": [], "hooks": [], "instructions": "Use {{idea}}", "deliverable": "…",
       "outputKey": "stories", "context": "prev", "vars": { "idea": "{{idea}}" },
       "contextFiles": ["src/**/*.ts", "docs/architecture/"],
       "files": ["docs/stories/{{idea_slug}}.md"], "x": 260, "y": 180 },

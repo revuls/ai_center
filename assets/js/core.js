@@ -811,7 +811,7 @@
       if (it.type === 'prompt' && type === 'agent' && it.agent === id) out.push(it);
       if (it.type === 'workflow') {
         const hit = (type === 'hook' && arr(it.hooks).includes(id)) || it.nodes.some((n) => (type === 'agent' && n.agent === id) || (type === 'prompt' && n.prompt === id) ||
-          (type === 'skill' && arr(n.skills).includes(id)) || (type === 'knowledge' && arr(n.knowledge).includes(id)) || (type === 'mcp' && arr(n.mcp).includes(id)));
+          (type === 'skill' && arr(n.skills).includes(id)) || (type === 'knowledge' && arr(n.knowledge).includes(id)) || (type === 'mcp' && arr(n.mcp).includes(id)) || (type === 'hook' && arr(n.hooks).includes(id)));
         if (hit) out.push(it);
       }
     });
@@ -1120,7 +1120,8 @@
     const skills = uniq([...(agent ? agent.skills : []), ...arr(node.skills)]).map((id) => L.get('skill', id)).filter(Boolean);
     const knowledge = uniq([...(agent ? agent.knowledge : []), ...arr(node.knowledge)]).map((id) => L.get('knowledge', id)).filter(Boolean);
     const mcp = uniq([...(agent ? agent.mcp : []), ...arr(node.mcp)]).map((id) => L.get('mcp', id)).filter(Boolean);
-    return { agent, prompt, skills, knowledge, mcp };
+    const hooks = uniq(arr(node.hooks)).map((id) => L.get('hook', id)).filter((x) => x && x.status !== 'deprecated');
+    return { agent, prompt, skills, knowledge, mcp, hooks };
   }
   function buildContext(wf, node, state) {
     state = state || {};
@@ -1213,7 +1214,9 @@
       skills: r.skills.map((s) => s.id), knowledge: r.knowledge.map((k) => k.id), mcp: r.mcp.map((m) => m.id),
       model: (r.agent && r.agent.model) || (r.prompt && r.prompt.model) || '',
       files: outFiles,
-      hooks: workflowHooks(lib, wf).map((x) => x.id)
+      // Workflow guardrails always apply; step hooks add to them (a step can never switch a guardrail off)
+      hooks: uniq([...workflowHooks(lib, wf).map((x) => x.id), ...r.hooks.map((x) => x.id)]),
+      stepHooks: r.hooks.map((x) => x.id)
     };
   }
   /** Composed prompt for using an agent on its own (outside workflows). */
@@ -1508,6 +1511,13 @@
       arr(n.skills).forEach((s) => { if (!L.get('skill', s)) add('error', `${label} uses a missing skill: ${s}`, n); });
       arr(n.knowledge).forEach((s) => { if (!L.get('knowledge', s)) add('error', `${label} uses missing knowledge: ${s}`, n); });
       arr(n.mcp).forEach((s) => { if (!L.get('mcp', s)) add('error', `${label} uses a missing MCP server: ${s}`, n); });
+      arr(n.hooks).forEach((s) => {
+        const hk = L.get('hook', s);
+        if (!hk) add('error', `${label} uses a missing hook: ${s}`, n);
+        else if (hk.status === 'deprecated') add('warn', `${label} uses a deprecated hook that is not applied: ${s}`, n);
+        else if (arr(wf.hooks).includes(s)) add('info', `${label}: the hook ${s} is already a workflow guardrail (it applies to every step).`, n);
+      });
+      if (arr(n.hooks).length && n.type !== 'step') add('warn', `${label}: hooks only apply to agent steps.`, n);
       if (n.type === 'step' && !n.agent && !n.prompt && !n.instructions) add('warn', `${label} has no agent, prompt or instructions.`, n);
       if (n.type === 'condition' && out[n.id].length < 2) add('warn', `${label} is a decision with fewer than 2 outputs.`, n);
       if (n.type === 'condition' && out[n.id].some((e) => !e.label)) add('info', `${label}: label the decision outputs (e.g. «yes» / «no»).`, n);
@@ -1856,6 +1866,8 @@
       if (r.skills.length) meta.push(`- **Skills**: ${r.skills.map((s) => link(P.skill(s.id), s.name)).join(', ')}`);
       if (r.knowledge.length) meta.push(`- **Knowledge**: ${r.knowledge.map((k) => link(P.knowledge(k.id), k.name)).join(', ')}`);
       if (r.mcp.length) meta.push(`- **Tools**: ${r.mcp.map((m) => '`' + m.id + '`').join(', ')}`);
+      const ownHooks = n.type === 'step' ? r.hooks.filter((x) => !arr(wf.hooks).includes(x.id)) : [];
+      if (ownHooks.length && flavor !== 'm365') meta.push(`- **Step hooks**: ${ownHooks.map((x) => '`' + x.id + '`').join(', ')} (on top of the guardrails; if one blocks an action, follow its reason)`);
       if (arr(n.contextFiles).length) meta.push(`- **Read first**: ${arr(n.contextFiles).map((p) => '`' + p + '`').join(', ')}${arr(n.contextFiles).some((p) => p.includes('{{')) ? ' (`{{name}}` = paths given in that input, if any)' : ''}${flavor === 'm365' ? ' (attach or paste these files)' : ''}`);
       if (n.type !== 'start' && n.type !== 'end' && n.type !== 'human' && flavor !== 'm365') meta.push(`- **Save to**: \`${runDir}/${String(num[n.id]).padStart(2, '0')}-${slugify(t)}.md\``);
       L2.push(meta.join('\n'), '');

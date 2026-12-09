@@ -94,7 +94,7 @@ Usage counts against your plan's limits. When you hit them, the engine stops ans
 >
 > **Team or Enterprise?** Ask your admin whether Claude Code is enabled for your seat.
 
-> **Guardrails:** the workflow's *Guardrail hooks* (e.g. block dangerous commands, protect secret files) are enforced in every Claude Code step through `--settings`, from a temporary folder: your repository is not touched. Copilot CLI and Codex only run the hooks already in the repository, and the run log says so.
+> **Guardrails:** the workflow's *Guardrail hooks* (e.g. block dangerous commands, protect secret files) are enforced in every Claude Code step (plus each step's own *Step hooks*) through `--settings`, from a temporary folder: your repository is not touched. Copilot CLI and Codex only run the hooks already in the repository, and the run log says so.
 
 ## ChatGPT (Codex)
 

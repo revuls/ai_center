@@ -72,7 +72,7 @@ A workflow is a **graph** of connected nodes. You design it by dragging pieces o
 ## Node types
 
 - **▶ Start** — receives the workflow *inputs* (e.g. \`idea\`, \`repository\`).
-- **⚙ Step** — work done by an **agent** and/or **prompt**, with **skills**, **knowledge** and **MCP tools**.
+- **⚙ Step** — work done by an **agent** and/or **prompt**, with **skills**, **knowledge**, **MCP tools** and its own **🪝 step hooks** (added on top of the workflow guardrails, which always apply).
 - **🧑 Human review** — the flow stops until someone approves. An output labelled **«changes»** says which step to go back to if rejected.
 - **◆ Decision** — branches on a criterion; the **connection labels** are the options (\`yes\` / \`no\`…).
 - **✔ Check** — runs a command (\`npm test\`, lint, build). Exit code 0 follows **«pass»**; anything else follows **«fail»**, and the step you loop back to gets the output as feedback. Deterministic: no AI judgement. Runs with the CLI or \`serve\`; otherwise the Runner asks you for the result.
