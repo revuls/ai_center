@@ -305,16 +305,29 @@
       document.body.appendChild(inp); inp.click();
     });
   }
-  /** Reads the picked text files that match the patterns, applying the core limits. */
-  async function readLocalFiles(entries, patterns) {
+  const base64Of = (file) => new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(String(r.result).replace(/^data:[^,]*,/, ''));
+    r.onerror = () => rej(r.error);
+    r.readAsDataURL(file);
+  });
+  /**
+   * Reads the picked files that match the patterns, applying the core limits. Text files come as `files`;
+   * binary ones (images, PDF…) only with opts.binary, as `attachments` (base64, see core.attachment); `skipped` lists those left out.
+   */
+  async function readLocalFiles(entries, patterns, opts) {
     const C = AIC.core;
-    const byPath = new Map(entries.filter((e) => C.isTextFile(e.path) && e.file.size < 1024 * 1024).map((e) => [e.path, e.file]));
-    const m = C.matchPaths(Array.from(byPath.keys()), patterns && patterns.length ? patterns : ['**']);
+    const binary = !!(opts && opts.binary);
+    const text = new Map(entries.filter((e) => C.isTextFile(e.path) && e.file.size < 1024 * 1024).map((e) => [e.path, e.file]));
+    const bin = new Map(binary ? entries.filter((e) => !C.isTextFile(e.path) && !C.isIgnoredPath(e.path)).map((e) => [e.path, e.file]) : []);
+    const m = C.matchPaths([...text.keys(), ...bin.keys()], patterns && patterns.length ? patterns : ['**']);
     const files = [];
-    for (const p of m.matched.slice(0, C.FILE_LIMITS.maxFiles + 20)) files.push({ path: p, content: await byPath.get(p).text() });
+    for (const p of m.matched.filter((x) => text.has(x)).slice(0, C.FILE_LIMITS.maxFiles + 20)) files.push({ path: p, content: await text.get(p).text() });
     const lim = C.limitFiles(files);
-    lim.omitted += Math.max(0, m.matched.length - files.length);
-    return Object.assign(lim, { unmatched: m.unmatched, total: m.matched.length });
+    lim.omitted += Math.max(0, m.matched.filter((x) => text.has(x)).length - files.length);
+    const picked = C.limitAttachments(m.matched.filter((x) => bin.has(x)).map((p) => C.attachment(p, bin.get(p).size, null, bin.get(p).type || undefined)));
+    for (const a of picked.attachments) a.data = await base64Of(bin.get(a.path));
+    return Object.assign(lim, { unmatched: m.unmatched, total: m.matched.length, attachments: picked.attachments, skipped: picked.skipped });
   }
 
   /* ---------- ZIP (stored, UTF-8) ---------- */

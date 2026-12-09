@@ -67,14 +67,14 @@ function libHooks(ids) {
   const L = C.indexLib(loadLib());
   return ids.map((id) => L.get('hook', id)).filter((hk) => hk && hk.status !== 'deprecated');
 }
-/** Relative paths of the text files under `base` (ignored folders skipped). */
-function listFiles(base, prefix = '', out = []) {
+/** Relative paths of the text files under `base` (ignored folders skipped); with binary, the other files too. */
+function listFiles(base, prefix = '', out = [], binary = false) {
   for (const name of fs.readdirSync(path.join(base, prefix))) {
     const rel = prefix ? prefix + '/' + name : name;
     if (C.IGNORED_DIRS.includes(name) || (name.startsWith('.') && !['.github', '.claude', '.cursor', '.gitignore'].includes(name))) continue;
     const st = fs.statSync(path.join(base, rel));
-    if (st.isDirectory()) listFiles(base, rel, out);
-    else if (C.isTextFile(rel) && st.size < 1024 * 1024) out.push(rel);
+    if (st.isDirectory()) listFiles(base, rel, out, binary);
+    else if (C.isTextFile(rel) ? st.size < 1024 * 1024 : binary) out.push(rel);
   }
   return out;
 }
@@ -84,17 +84,33 @@ function readMatching(base, patterns) {
   const lim = C.limitFiles(m.matched.map((p) => ({ path: p, content: fs.readFileSync(path.join(base, p), 'utf8') })));
   return Object.assign(lim, { unmatched: m.unmatched });
 }
+/** Binary files (images, PDF…) as attachments within the core limits; warns about the ones left out. */
+function readAttachments(base, rels, input) {
+  const picked = C.limitAttachments(rels.map((rel) => C.attachment(rel, fs.statSync(path.join(base, rel)).size, null)));
+  picked.attachments.forEach((a) => { a.data = fs.readFileSync(path.join(base, a.path)).toString('base64'); });
+  if (picked.skipped.length) console.log(c.y(`⚠ Input «${input.name}»: too large to attach (max ${C.fmtBytes(C.ATTACH_LIMITS.maxFileBytes)} per file, ${C.fmtBytes(C.ATTACH_LIMITS.maxTotalBytes)} in total): ${picked.skipped.join(', ')}`));
+  return picked.attachments;
+}
 /** Value for a file/folder input: `@path` (or any value when the input type is file/folder). */
 function readInputPath(raw, input) {
   const p = path.resolve(String(raw).replace(/^@/, ''));
   if (!fs.existsSync(p)) die(`Input «${input.name}»: path not found: ${p}`);
   if (fs.statSync(p).isDirectory()) {
     const res = readMatching(p, [input.pattern || '**']);
-    if (!res.files.length) die(`Input «${input.name}»: no text files in ${p}${input.pattern ? ' matching ' + input.pattern : ''}`);
-    return C.fileValue(res.files, res);
+    const bins = C.matchPaths(listFiles(p, '', [], true).filter((rel) => !C.isTextFile(rel)), [input.pattern || '**']).matched;
+    const atts = readAttachments(p, bins, input);
+    if (!res.files.length && !atts.length) die(`Input «${input.name}»: no files in ${p}${input.pattern ? ' matching ' + input.pattern : ''}`);
+    return C.fileValue(res.files, res, atts);
   }
   const rel = path.relative(process.cwd(), p);
-  return C.fileValue([{ path: !rel || rel.startsWith('..') ? path.basename(p) : rel, content: fs.readFileSync(p, 'utf8') }]);
+  const name = !rel || rel.startsWith('..') ? path.basename(p) : rel;
+  if (!C.isTextFile(p)) {
+    const atts = readAttachments(path.dirname(p), [path.basename(p)], input);
+    if (!atts.length) die(`Input «${input.name}»: ${p} is too large to attach`);
+    atts[0].path = name;
+    return C.fileValue([], null, atts);
+  }
+  return C.fileValue([{ path: name, content: fs.readFileSync(p, 'utf8') }]);
 }
 /** Writes a file (string, Buffer/Uint8Array or stored { b64 } content); scripts keep their executable bit. */
 function writeOut(base, rel, data) {
@@ -162,24 +178,44 @@ function agentEnv(kind) {
  * Builds a non-interactive call. allowAll = let the agent edit files and run commands in cwd.
  * Prompts over ~100 KB go through a temp file (argv strings are capped at ~128 KB on Linux).
  */
-function agentInvocation(kind, { system, prompt, model, allowAll, extra, hooks }) {
-  const full = system ? `${system}\n\n---\n\n${prompt}` : prompt;
+function agentInvocation(kind, { system, prompt, model, allowAll, extra, hooks, attachments }) {
   const args = []; let input; let tmp = null; const notes = [];
-  const viaFile = (text) => {
+  // Attachments (images, PDF…) go to a temp folder the agent may read; the prompt tells it where they are
+  const attached = [];
+  if (attachments && attachments.length) {
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aic-'));
+    const dir = path.join(tmp, 'attachments'); fs.mkdirSync(dir);
+    attachments.forEach((a, i) => {
+      if (!a || !a.data) return;
+      let name = path.basename(String(a.path || 'file-' + (i + 1))).replace(/[^\w.\- ]+/g, '_') || 'file-' + (i + 1);
+      if (attached.some((x) => path.basename(x.file) === name)) name = (i + 1) + '-' + name;
+      const file = path.join(dir, name);
+      fs.writeFileSync(file, Buffer.from(String(a.data), 'base64'));
+      attached.push({ file, path: String(a.path || name), mime: String(a.mime || C.mimeOf(name)) });
+    });
+    if (attached.length) {
+      prompt += '\n\n## Attached files on disk\n\nOpen or view each of these files before you answer (they are the input files named above):\n\n' + attached.map((x) => `- \`${x.path}\` → ${x.file}`).join('\n');
+      notes.push({ kind: 'info', text: `📎 ${attached.length} attached file(s): ${attached.map((x) => x.path).join(', ')}` });
+    }
+  }
+  const full = system ? `${system}\n\n---\n\n${prompt}` : prompt;
+  const viaFile = (text) => {
+    tmp = tmp || fs.mkdtempSync(path.join(os.tmpdir(), 'aic-'));
     const pf = path.join(tmp, 'prompt.md');
     fs.writeFileSync(pf, text);
     return { file: pf, msg: `Read the file ${pf} completely and follow its instructions exactly. It is the full prompt for this step.` };
   };
   if (kind === 'copilot') {
     let p = full;
-    if (Buffer.byteLength(p) > 100000) { const f = viaFile(p); p = f.msg; args.push('--add-dir', tmp); }
+    if (Buffer.byteLength(p) > 100000) { const f = viaFile(p); p = f.msg; }
+    if (tmp) args.push('--add-dir', tmp);
     args.unshift('-p', p);
     args.push('-s', '--no-ask-user');
     if (allowAll) args.push('--allow-all-tools');
   } else if (kind === 'claude') {
-    if (Buffer.byteLength(full) > 100000) { const f = viaFile(full); args.push('-p', f.msg, '--add-dir', tmp); }
+    if (Buffer.byteLength(full) > 100000) { const f = viaFile(full); args.push('-p', f.msg); }
     else { args.push('-p', prompt); if (system) args.push('--append-system-prompt', system); }
+    if (tmp) args.push('--add-dir', tmp);
     // stream-json: one JSON event per line (tool calls, messages, final result) so progress can be shown live
     args.push('--output-format', 'stream-json', '--verbose');
     // dontAsk: anything that would need approval is denied (reading is fine) · acceptEdits + Bash: edits and commands
@@ -316,13 +352,13 @@ function makeLLM(provider, runDir) {
       case 'anthropic': {
         const key = process.env.ANTHROPIC_API_KEY || die('Missing ANTHROPIC_API_KEY');
         const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
-          body: JSON.stringify({ model: model || process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5', max_tokens: 8000, system: composed.system, messages: [{ role: 'user', content: composed.user }] }) });
+          body: JSON.stringify({ model: model || process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5', max_tokens: 8000, system: composed.system, messages: [{ role: 'user', content: C.anthropicContent(composed) }] }) });
         const d = await r.json();
         if (!r.ok) throw new Error(d.error ? d.error.message : 'HTTP ' + r.status);
         return d.content.filter((x) => x.type === 'text').map((x) => x.text).join('\n');
       }
       case 'openai': case 'ollama': case 'azure': {
-        let url; const headers = { 'content-type': 'application/json' }; const body = { messages: [{ role: 'system', content: composed.system }, { role: 'user', content: composed.user }] };
+        let url; const headers = { 'content-type': 'application/json' }; const body = { messages: [{ role: 'system', content: composed.system }, { role: 'user', content: C.openaiContent(composed) }] };
         if (provider === 'azure') {
           const ep = process.env.AZURE_OPENAI_ENDPOINT || die('Missing AZURE_OPENAI_ENDPOINT');
           const dep = model || process.env.AZURE_OPENAI_DEPLOYMENT || die('Pass --model <deployment> or set AZURE_OPENAI_DEPLOYMENT');
@@ -344,7 +380,7 @@ function makeLLM(provider, runDir) {
         const kind = provider === 'claude-code' ? 'claude' : provider;
         const envArgs = process.env[{ copilot: 'AIC_COPILOT_ARGS', claude: 'AIC_CLAUDE_ARGS', codex: 'AIC_CODEX_ARGS' }[kind]];
         const inv = agentInvocation(kind, { system: composed.system, prompt: composed.user + AGENTIC_NOTE, model,
-          allowAll: envArgs === undefined, extra: envArgs ? envArgs.split(/\s+/).filter(Boolean) : [], hooks: libHooks(composed.hooks) });
+          allowAll: envArgs === undefined, extra: envArgs ? envArgs.split(/\s+/).filter(Boolean) : [], hooks: libHooks(composed.hooks), attachments: composed.attachments });
         const term = logAgentEvent(Date.now());
         const run = runAgent(kind, inv, { cwd: flags.cwd ? path.resolve(flags.cwd) : process.cwd(), onEvent: (e) => { term(e); if (e.type === 'log' && info.log) info.log(e); } });
         try { return await run.promise; }
@@ -580,7 +616,7 @@ function serve() {
   const json = (res, code, obj) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(obj)); };
   const readBody = (req) => new Promise((resolve, reject) => {
     let b = ''; req.setEncoding('utf8');
-    req.on('data', (d) => { b += d; if (b.length > 8 * 1024 * 1024) { reject(new Error('Body too large')); req.destroy(); } });
+    req.on('data', (d) => { b += d; if (b.length > 16 * 1024 * 1024) { reject(new Error('Body too large')); req.destroy(); } });
     req.on('end', () => resolve(b)); req.on('error', reject);
   });
   const versions = {};
@@ -651,7 +687,11 @@ function serve() {
         // Hooks come by id and are read from this server's library: the page never sends scripts to run
         const ids = Array.isArray(body.hooks) ? body.hooks.map(String) : [];
         const hooks = libHooks(ids);
-        const inv = agentInvocation(kind, { system: body.system ? String(body.system) : '', prompt: String(body.prompt), model: body.model ? String(body.model) : '', allowAll: !!body.allowAllTools, hooks });
+        const atts = (Array.isArray(body.attachments) ? body.attachments : []).filter((a) => a && typeof a === 'object' && typeof a.data === 'string')
+          .map((a) => C.attachment(String(a.path || 'file'), Math.floor(a.data.length * 3 / 4), a.data, a.mime ? String(a.mime) : undefined));
+        const lim = C.limitAttachments(atts);
+        if (lim.skipped.length) return json(res, 413, { error: 'Attachments too large: ' + lim.skipped.join(', ') });
+        const inv = agentInvocation(kind, { system: body.system ? String(body.system) : '', prompt: String(body.prompt), model: body.model ? String(body.model) : '', allowAll: !!body.allowAllTools, hooks, attachments: lim.attachments });
         const unknown = ids.filter((id) => !hooks.some((hk) => hk.id === id));
         if (unknown.length) inv.notes.push({ kind: 'warn', text: `hooks not found in ${path.relative(process.cwd(), LIB_DIR) || 'library'}: ${unknown.join(', ')} (the bridge only runs hooks from its own library)` });
         const t0 = Date.now();

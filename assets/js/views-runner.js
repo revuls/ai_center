@@ -104,13 +104,15 @@
    * Calls a model. Agent CLIs stream NDJSON progress from the bridge: each {type:'log', kind, text}
    * goes to onEvent while the agent works, then {type:'done', output} or {type:'error', error}.
    */
+  /** Attachments as sent to the local bridge (the bridge writes them to a temp folder the agent can read). */
+  const wireAttachments = (composed) => (composed.attachments || []).filter((a) => a.data).map((a) => ({ path: a.path, mime: a.mime, data: a.data }));
   async function callLLM(cfg, composed, signal, onEvent) {
     const p = cfg.provider;
     if (AGENT_ENGINES[p]) {
       const E = AGENT_ENGINES[p];
       const r = await fetch('/api/agent', {
         method: 'POST', signal, headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ cli: E.cli, title: composed.title, system: composed.system, prompt: composed.user + (cfg.allowAllTools ? AGENTIC_NOTE : ''), cwd: cfg.cwd || undefined, model: cfg.model || undefined, allowAllTools: !!cfg.allowAllTools, hooks: composed.hooks || [], stream: true })
+        body: JSON.stringify({ cli: E.cli, title: composed.title, system: composed.system, prompt: composed.user + (cfg.allowAllTools ? AGENTIC_NOTE : ''), cwd: cfg.cwd || undefined, model: cfg.model || undefined, allowAllTools: !!cfg.allowAllTools, hooks: composed.hooks || [], attachments: wireAttachments(composed), stream: true })
       }).catch((e) => { if (e.name === 'AbortError') throw e; throw new Error(E.name + ' bridge not reachable: start the app with `node cli/aic.mjs serve`'); });
       if (!r.ok || !String(r.headers.get('content-type') || '').includes('ndjson')) {
         const d = await r.json().catch(() => ({}));
@@ -138,7 +140,7 @@
       const r = await fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST', signal,
         headers: { 'content-type': 'application/json', 'x-api-key': cfg.apiKey, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
-        body: JSON.stringify({ model: cfg.model || 'claude-sonnet-5-5', max_tokens: 8000, system: composed.system, messages: [{ role: 'user', content: composed.user }] })
+        body: JSON.stringify({ model: cfg.model || 'claude-sonnet-5-5', max_tokens: 8000, system: composed.system, messages: [{ role: 'user', content: C.anthropicContent(composed) }] })
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error((d.error && d.error.message) || 'HTTP ' + r.status);
@@ -150,7 +152,7 @@
         : `${String(cfg.baseUrl || 'https://api.openai.com/v1').replace(/\/$/, '')}/chat/completions`;
       const headers = { 'content-type': 'application/json' };
       if (p === 'azure') headers['api-key'] = cfg.apiKey; else if (cfg.apiKey) headers.Authorization = 'Bearer ' + cfg.apiKey;
-      const body = { messages: [{ role: 'system', content: composed.system }, { role: 'user', content: composed.user }] };
+      const body = { messages: [{ role: 'system', content: composed.system }, { role: 'user', content: C.openaiContent(composed) }] };
       if (p !== 'azure') body.model = cfg.model || 'gpt-4.1';
       const r = await fetch(url, { method: 'POST', signal, headers, body: JSON.stringify(body) });
       const d = await r.json().catch(() => ({}));
@@ -206,10 +208,15 @@
       const pick = async (folder) => {
         const entries = await AIC.pickLocal({ folder });
         if (!entries.length) return;
-        const res = await AIC.readLocalFiles(entries, [folder ? (i.pattern || '**') : '**']);
-        if (!res.files.length) { toast('No text files found' + (i.pattern ? ' matching ' + i.pattern : ''), 'err'); return; }
-        inputs[i.name] = C.fileValue(res.files, res);
-        info.textContent = '📎 ' + C.inputText(inputs[i.name]) + (res.omitted ? ` · ${res.omitted} omitted by limits` : '');
+        const res = await AIC.readLocalFiles(entries, [folder ? (i.pattern || '**') : '**'], { binary: true });
+        if (!res.files.length && !res.attachments.length) {
+          toast(res.skipped.length ? `Too large to attach: ${res.skipped.join(', ')} (max ${C.fmtBytes(C.ATTACH_LIMITS.maxFileBytes)} per file, ${C.fmtBytes(C.ATTACH_LIMITS.maxTotalBytes)} in total)` : 'No files found' + (i.pattern ? ' matching ' + i.pattern : ''), 'err', 6000);
+          return;
+        }
+        inputs[i.name] = C.fileValue(res.files, res, res.attachments);
+        const notes = [res.omitted ? `${res.omitted} omitted by limits` : '', res.skipped.length ? `too large, not attached: ${res.skipped.join(', ')}` : '',
+          res.attachments.length && cfg.provider === 'manual' ? 'manual engine: attach the binary files to your AI chat yourself' : ''].filter(Boolean);
+        info.textContent = '📎 ' + C.inputText(inputs[i.name]) + (notes.length ? ' · ' + notes.join(' · ') : '');
       };
       return h('div', null, h('div', { class: 'row wrap' },
         i.type === 'folder' ? btn('Choose folder', () => pick(true), { cls: 'sm', icon: 'folder' }) : btn('Choose file(s)', () => pick(false), { cls: 'sm', icon: 'file' }),
