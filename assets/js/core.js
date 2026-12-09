@@ -290,7 +290,9 @@
       F('command', 'Command (optional)', 'text', { placeholder: 'Empty = run the script below', help: 'Leave empty to run the script of this hook. Otherwise the exact command to run from the repository root.' }),
       F('timeout', 'Timeout (seconds)', 'text', { placeholder: '30' }),
       ...TAIL],
-    workflow: [...HEAD, ...TAIL]
+    workflow: [...HEAD,
+      F('hooks', 'Guardrail hooks', 'refs', { ref: 'hook', help: 'Active in every agent step of a run (Claude Code engine). Use them for what must never happen: dangerous commands, reading secrets…' }),
+      ...TAIL]
   };
   const BODY_LABEL = {
     prompt: 'Prompt template',
@@ -767,7 +769,16 @@
       of: (type) => (lib.items || []).filter((i) => i.type === type)
     };
   }
-  function newItem(type, partial) {
+  /** Stable hooks tagged «guardrail»: the default safety net of new workflows. */
+  function guardrailHooks(lib) {
+    return (lib.items || []).filter((i) => i.type === 'hook' && i.status === 'stable' && arr(i.tags).includes('guardrail'));
+  }
+  /** Hook items a workflow run applies (ids that exist and are not deprecated). */
+  function workflowHooks(lib, wf) {
+    const L = indexLib(lib);
+    return arr(wf && wf.hooks).map((id) => L.get('hook', id)).filter((x) => x && x.status !== 'deprecated');
+  }
+  function newItem(type, partial, opts) {
     const base = { type, id: '', name: '', description: '', body: '', status: 'draft', version: '1.0.0', updated: today() };
     const it = normalizeItem(Object.assign(base, partial || {}));
     if (type === 'workflow' && !it.nodes.length) {
@@ -777,6 +788,7 @@
       ];
       it.inputs = [{ name: 'goal', label: 'Goal', description: 'What do you want to achieve?', required: true }];
     }
+    if (type === 'workflow' && !partial?.hooks && opts && opts.lib) it.hooks = guardrailHooks(opts.lib).map((x) => x.id);
     if (type === 'mcp' && !partial?.transport) it.transport = 'stdio';
     if (type === 'hook' && !partial?.timeout) it.timeout = '30';
     return it;
@@ -796,7 +808,7 @@
       }
       if (it.type === 'prompt' && type === 'agent' && it.agent === id) out.push(it);
       if (it.type === 'workflow') {
-        const hit = it.nodes.some((n) => (type === 'agent' && n.agent === id) || (type === 'prompt' && n.prompt === id) ||
+        const hit = (type === 'hook' && arr(it.hooks).includes(id)) || it.nodes.some((n) => (type === 'agent' && n.agent === id) || (type === 'prompt' && n.prompt === id) ||
           (type === 'skill' && arr(n.skills).includes(id)) || (type === 'knowledge' && arr(n.knowledge).includes(id)) || (type === 'mcp' && arr(n.mcp).includes(id)));
         if (hit) out.push(it);
       }
@@ -1198,7 +1210,8 @@
       prompt: r.prompt ? r.prompt.id : null,
       skills: r.skills.map((s) => s.id), knowledge: r.knowledge.map((k) => k.id), mcp: r.mcp.map((m) => m.id),
       model: (r.agent && r.agent.model) || (r.prompt && r.prompt.model) || '',
-      files: outFiles
+      files: outFiles,
+      hooks: workflowHooks(lib, wf).map((x) => x.id)
     };
   }
   /** Composed prompt for using an agent on its own (outside workflows). */
@@ -1452,6 +1465,8 @@
     const add = (level, msg, node) => issues.push({ level, type: 'workflow', id: wf.id, name: wf.name, msg, node: node ? node.id : undefined });
     const ex = execNodes(wf);
     if (!ex.length) { add('warn', 'The workflow is empty.'); return issues; }
+    arr(wf.hooks).forEach((id) => { if (!L.get('hook', id)) add('error', `Missing hook: ${id}`); });
+    if (!arr(wf.hooks).length && guardrailHooks(lib).length && ex.some((n) => n.type === 'step')) add('info', 'No guardrail hooks: agent steps that run commands have no safety net. Add them in the workflow properties.');
     if (!ex.some((n) => n.type === 'start')) add('warn', 'It has no Start node.');
     if (!ex.some((n) => n.type === 'end')) add('info', 'It has no End node (recommended to consolidate the deliverable).');
     const { out, inc } = wfMaps(wf);
@@ -1631,7 +1646,7 @@
   const hookScriptFiles = (list, flavor) => list.filter((hk) => String(hk.body || '').trim()).map((hk) => ({ path: HOOK_SCRIPT[flavor].path(hk.id), content: String(hk.body).replace(/\s+$/, '') + '\n' }));
   const hookTimeout = (hk) => (/^\d+$/.test(String(hk.timeout || '')) ? Number(hk.timeout) : undefined);
   /** Claude Code: { hooks } block of .claude/settings.json (merge it into an existing settings file). */
-  function claudeHooks(list) {
+  function claudeHooks(list, commandFor) {
     const out = {};
     list.filter((hk) => hookTargets(hk).includes('claude')).forEach((hk) => {
       const ev = hookEvent(hk.event);
@@ -1639,7 +1654,7 @@
       const matcher = ev.matcher ? (hk.matcher || '') : undefined;
       let g = groups.find((x) => x.matcher === matcher);
       if (!g) { g = matcher === undefined ? { hooks: [] } : { matcher, hooks: [] }; groups.push(g); }
-      const h = { type: 'command', command: hookCommand(hk, 'claude') };
+      const h = { type: 'command', command: commandFor ? commandFor(hk) : hookCommand(hk, 'claude') };
       if (hookTimeout(hk)) h.timeout = hookTimeout(hk);
       g.hooks.push(h);
     });
@@ -1776,6 +1791,12 @@
         '6. At **◆ Decisions**, evaluate the criterion, choose a branch and explain why.',
         `7. When finished, create \`${runDir}/SUMMARY.md\` with deliverables, decisions, risks and next steps.`,
         '8. Do not make up data: if essential information is missing, ask for it.', '');
+    }
+    const guard = workflowHooks(lib, wf);
+    if (guard.length && flavor !== 'm365') {
+      L2.push('## Guardrails', '', 'These hooks protect this workflow (exported with the library hooks). If one blocks an action, follow its reason instead of working around it:', '');
+      guard.forEach((x) => L2.push(`- **${x.name}** — ${x.description}`));
+      L2.push('');
     }
     if ((wf.inputs || []).length) {
       L2.push('## Inputs', '');
@@ -2131,7 +2152,7 @@
 
   return {
     VERSION, TYPES, TYPE_ORDER, AUDIENCES, TARGETS, STATUS, PROMPT_MODES, KNOWLEDGE_KINDS, COPILOT_TOOLS, M365_CAPS, MCP_TRANSPORTS,
-    HOOK_EVENTS, hookEvent, hookTargets, cursorHookEvent, claudeHooks, copilotHooks, cursorHooks, HOOK_SCRIPT, BEST_PRACTICES, bestPractices, SECRET_RE,
+    HOOK_EVENTS, hookEvent, hookTargets, guardrailHooks, workflowHooks, cursorHookEvent, claudeHooks, copilotHooks, cursorHooks, HOOK_SCRIPT, BEST_PRACTICES, bestPractices, SECRET_RE,
     NODE_TYPES, FIELDS, BODY_LABEL, DEFAULT_CONFIG, EXPORTERS,
     slugify, uniq, arr, today, clone, norm, uid, isEmpty, stableUuid, ownerValues,
     parseYaml, toYaml, parseFrontmatter, stringifyFrontmatter,

@@ -110,7 +110,7 @@
       const E = AGENT_ENGINES[p];
       const r = await fetch('/api/agent', {
         method: 'POST', signal, headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ cli: E.cli, title: composed.title, system: composed.system, prompt: composed.user + (cfg.allowAllTools ? AGENTIC_NOTE : ''), cwd: cfg.cwd || undefined, model: cfg.model || undefined, allowAllTools: !!cfg.allowAllTools, stream: true })
+        body: JSON.stringify({ cli: E.cli, title: composed.title, system: composed.system, prompt: composed.user + (cfg.allowAllTools ? AGENTIC_NOTE : ''), cwd: cfg.cwd || undefined, model: cfg.model || undefined, allowAllTools: !!cfg.allowAllTools, hooks: composed.hooks || [], stream: true })
       }).catch((e) => { if (e.name === 'AbortError') throw e; throw new Error(E.name + ' bridge not reachable: start the app with `node cli/aic.mjs serve`'); });
       if (!r.ok || !String(r.headers.get('content-type') || '').includes('ndjson')) {
         const d = await r.json().catch(() => ({}));

@@ -142,6 +142,8 @@ The script reads the event JSON from stdin, exits `0` to continue and `2` with a
 | `subagentStop`, `preCompact`, `notification` | ✔ | — | — |
 | `errorOccurred` | — | `errorOccurred` | — |
 
+**In workflows**: list hook ids in the workflow's `hooks` field (*Guardrail hooks* in the editor). The Runner enforces them in every Claude Code step (run-only `--settings`, nothing written to the repository); the `serve` bridge reads them by id from its own library, so the page never sends scripts. New workflows start with every stable hook tagged `guardrail`.
+
 Exported to `.claude/settings.json` + `.claude/hooks/<id>.sh`, `.github/hooks/ai-center.json` + `.github/hooks/scripts/<id>.sh`, `.cursor/hooks.json` + `.cursor/hooks/<id>.sh`. If your repository already has `.claude/settings.json`, merge the `hooks` block instead of overwriting it.
 
 ## ✅ Best practices and quality checks
@@ -157,6 +159,7 @@ Every type has a short list of best practices (`BEST_PRACTICES` in `assets/js/co
 ```json
 {
   "name": "…", "description": "…",
+  "hooks": ["block-dangerous-commands", "protect-secret-files"],   // guardrails for every agent step (optional)
   "inputs": [
     { "name": "idea", "label": "Idea", "description": "…", "required": true },
     { "name": "spec", "label": "Spec", "type": "file" },

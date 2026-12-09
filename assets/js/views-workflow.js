@@ -626,9 +626,9 @@
       const E = inspectorEl;
       const nodesN = wf.nodes.filter((n) => n.type !== 'note').length;
       E.append(h('div', { class: 'muted small', style: { marginBottom: '12px' } }, `${nodesN} nodes · ${wf.edges.length} connections · select a node to configure it`));
-      ['description', 'icon', 'author', 'area', 'tags', 'audience', 'targets', 'status', 'version'].forEach((k) => {
+      ['description', 'hooks', 'icon', 'author', 'area', 'tags', 'audience', 'targets', 'status', 'version'].forEach((k) => {
         const f = C.FIELDS.workflow.find((x) => x.key === k);
-        E.append(h('div', { class: 'field' }, h('div', { class: 'lbl' }, f.label), V.fieldWidget(f, wf, () => { markDirty(); if (k === 'name') nameIn.value = wf.name; })));
+        E.append(h('div', { class: 'field' }, h('div', { class: 'lbl' }, f.label), V.fieldWidget(f, wf, () => { markDirty(); updIssues(); if (k === 'name') nameIn.value = wf.name; }), f.help ? h('div', { class: 'help' }, f.help) : null));
       });
       E.append(h('div', { class: 'field' }, h('div', { class: 'lbl' }, 'ID / file'), h('input', { type: 'text', class: 'mono', value: wf.id || '', placeholder: 'generated on save', disabled: !!existing, oninput: (e) => { wf.id = C.slugify(e.target.value); markDirty(); } }),
         h('div', { class: 'help mono' }, 'library/workflows/' + (wf.id || '…') + '.workflow.json')));
@@ -797,7 +797,7 @@
   function newWorkflowDialog(root) {
     root.append(h('div', { class: 'page' }, h('div', { class: 'empty' }, h('div', { class: 'e-ico' }, '🔀'), 'Creating workflow…')));
     const start = (seed) => { V._wfSeed = seed; AIC.app.route(); };
-    const blank = () => C.newItem('workflow', { name: 'New workflow', description: '', author: S.prefs.author, area: S.prefs.area, targets: ['copilot', 'm365', 'any'] });
+    const blank = () => C.newItem('workflow', { name: 'New workflow', description: '', author: S.prefs.author, area: S.prefs.area, targets: ['copilot', 'm365', 'any'] }, { lib: S.lib });
     const templates = S.all('workflow');
     let closedByChoice = false;
     const choose = (fn) => { closedByChoice = true; m.close(); fn(); };
@@ -835,7 +835,7 @@
       let data;
       try { data = C.parseLooseJson(text); } catch (e) { return 'Invalid JSON: ' + e.message; }
       if (!data || typeof data !== 'object' || Array.isArray(data) || !Array.isArray(data.nodes)) return 'The JSON has no "nodes" list: paste the workflow object returned by the AI';
-      const wf = C.normalizeItem(Object.assign(C.newItem('workflow', { author: S.prefs.author, area: S.prefs.area }), data, { type: 'workflow', id: '' }));
+      const wf = C.normalizeItem(Object.assign(C.newItem('workflow', { author: S.prefs.author, area: S.prefs.area }, { lib: S.lib }), data, { type: 'workflow', id: '' }));
       wf.edges = wf.edges.map((e) => Object.assign({ id: C.uid('e') }, e));
       wf.nodes.forEach((n) => { if (!n.id) n.id = C.uid('n'); if (n.x === undefined) { n.x = 0; n.y = 0; } });
       C.autoLayout(wf);

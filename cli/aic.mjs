@@ -61,6 +61,12 @@ function readTree(dir, prefix = '') {
   return out;
 }
 function loadLib() { return C.libraryFromFiles(readTree(LIB_DIR)); }
+/** Hook items by id from the library on disk (deprecated ones are skipped). */
+function libHooks(ids) {
+  if (!ids || !ids.length) return [];
+  const L = C.indexLib(loadLib());
+  return ids.map((id) => L.get('hook', id)).filter((hk) => hk && hk.status !== 'deprecated');
+}
 /** Relative paths of the text files under `base` (ignored folders skipped). */
 function listFiles(base, prefix = '', out = []) {
   for (const name of fs.readdirSync(path.join(base, prefix))) {
@@ -156,9 +162,9 @@ function agentEnv(kind) {
  * Builds a non-interactive call. allowAll = let the agent edit files and run commands in cwd.
  * Prompts over ~100 KB go through a temp file (argv strings are capped at ~128 KB on Linux).
  */
-function agentInvocation(kind, { system, prompt, model, allowAll, extra }) {
+function agentInvocation(kind, { system, prompt, model, allowAll, extra, hooks }) {
   const full = system ? `${system}\n\n---\n\n${prompt}` : prompt;
-  const args = []; let input; let tmp = null;
+  const args = []; let input; let tmp = null; const notes = [];
   const viaFile = (text) => {
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aic-'));
     const pf = path.join(tmp, 'prompt.md');
@@ -179,15 +185,28 @@ function agentInvocation(kind, { system, prompt, model, allowAll, extra }) {
     // dontAsk: anything that would need approval is denied (reading is fine) · acceptEdits + Bash: edits and commands
     if (allowAll) args.push('--permission-mode', 'acceptEdits', '--allowedTools', 'Bash');
     else args.push('--permission-mode', 'dontAsk');
+    // Workflow guardrails: run-only settings (scripts in a temp folder), the repository is not touched
+    const active = (hooks || []).filter((hk) => C.hookTargets(hk).includes('claude'));
+    if (active.length) {
+      tmp = tmp || fs.mkdtempSync(path.join(os.tmpdir(), 'aic-'));
+      const dir = path.join(tmp, 'hooks'); fs.mkdirSync(dir);
+      active.forEach((hk) => { if (String(hk.body || '').trim()) fs.writeFileSync(path.join(dir, hk.id + '.sh'), hk.body, { mode: 0o755 }); });
+      const cmd = (hk) => String(hk.command || '').trim() || `bash ${JSON.stringify(path.join(dir, hk.id + '.sh'))}`;
+      const sf = path.join(tmp, 'settings.json');
+      fs.writeFileSync(sf, JSON.stringify(C.claudeHooks(active, cmd), null, 2));
+      args.push('--settings', sf);
+      notes.push({ kind: 'info', text: `🛡 guardrails active: ${active.map((hk) => hk.id).join(', ')}` });
+    }
   } else if (kind === 'codex') {
     // exec prints only the final message on stdout (progress goes to stderr); the prompt comes from stdin
     args.push('exec', '--skip-git-repo-check', '--color', 'never', '--sandbox', allowAll ? 'workspace-write' : 'read-only');
     input = full;
   } else throw new Error('Unknown agent CLI: ' + kind);
+  if (kind !== 'claude' && (hooks || []).length) notes.push({ kind: 'warn', text: `guardrail hooks (${hooks.map((hk) => hk.id).join(', ')}) are not applied with ${AGENT_CLIS[kind].label}: only the hooks already in the repository run. Use Claude Code to enforce them.` });
   if (model) args.push(kind === 'codex' ? '-m' : '--model', model);
   if (extra && extra.length) args.push(...extra);
   if (kind === 'codex') args.push('-');
-  return { bin: AGENT_CLIS[kind].bin(), args, input, env: agentEnv(kind), cleanup: () => { if (tmp) fs.rmSync(tmp, { recursive: true, force: true }); } };
+  return { bin: AGENT_CLIS[kind].bin(), args, input, env: agentEnv(kind), notes, cleanup: () => { if (tmp) fs.rmSync(tmp, { recursive: true, force: true }); } };
 }
 /* ---------------- live agent output ---------------- */
 const clip = (t, n) => { t = String(t == null ? '' : t).replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
@@ -222,6 +241,7 @@ function claudeEvent(o, emit) {
  */
 function runAgent(kind, inv, { cwd, onEvent }) {
   const emit = (e) => { try { onEvent && onEvent(e); } catch (x) { /* listener gone */ } };
+  (inv.notes || []).forEach((n) => emit(Object.assign({ type: 'log' }, n)));
   let p;
   const promise = new Promise((resolve, reject) => {
     p = spawn(inv.bin, inv.args, { cwd, env: inv.env, stdio: [inv.input !== undefined ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
@@ -304,7 +324,7 @@ function makeLLM(provider, runDir) {
         const kind = provider === 'claude-code' ? 'claude' : provider;
         const envArgs = process.env[{ copilot: 'AIC_COPILOT_ARGS', claude: 'AIC_CLAUDE_ARGS', codex: 'AIC_CODEX_ARGS' }[kind]];
         const inv = agentInvocation(kind, { system: composed.system, prompt: composed.user + AGENTIC_NOTE, model,
-          allowAll: envArgs === undefined, extra: envArgs ? envArgs.split(/\s+/).filter(Boolean) : [] });
+          allowAll: envArgs === undefined, extra: envArgs ? envArgs.split(/\s+/).filter(Boolean) : [], hooks: libHooks(composed.hooks) });
         const term = logAgentEvent(Date.now());
         const run = runAgent(kind, inv, { cwd: flags.cwd ? path.resolve(flags.cwd) : process.cwd(), onEvent: (e) => { term(e); if (e.type === 'log' && info.log) info.log(e); } });
         try { return await run.promise; }
@@ -504,7 +524,7 @@ async function main() {
     case 'new': {
       const type = pos[0]; const name = pos.slice(1).join(' ');
       if (!C.TYPES[type] || !name) die('Usage: new <type> "<name>"');
-      const it = C.newItem(type, { id: C.slugify(name), name, description: 'TODO: describe when to use it.', body: type === 'hook' ? '#!/usr/bin/env bash\nset -euo pipefail\ninput="$(cat)"\n# TODO: exit 0 when it does not apply; exit 2 with a reason on stderr to block\nexit 0\n' : '# ' + name + '\n\nTODO\n' });
+      const it = C.newItem(type, { id: C.slugify(name), name, description: 'TODO: describe when to use it.', body: type === 'hook' ? '#!/usr/bin/env bash\nset -euo pipefail\ninput="$(cat)"\n# TODO: exit 0 when it does not apply; exit 2 with a reason on stderr to block\nexit 0\n' : '# ' + name + '\n\nTODO\n' }, { lib: loadLib() });
       const f = C.itemToFile(it);
       const full = path.join(LIB_DIR, f.path);
       if (fs.existsSync(full)) die('Already exists: ' + f.path);
@@ -574,14 +594,20 @@ function serve() {
         const cwd = path.resolve(defCwd, String(body.cwd || '.'));
         if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) return json(res, 400, { error: 'Working folder not found: ' + cwd });
         if (!String(body.prompt || '').trim()) return json(res, 400, { error: 'Empty prompt' });
-        const inv = agentInvocation(kind, { system: body.system ? String(body.system) : '', prompt: String(body.prompt), model: body.model ? String(body.model) : '', allowAll: !!body.allowAllTools });
+        // Hooks come by id and are read from this server's library: the page never sends scripts to run
+        const ids = Array.isArray(body.hooks) ? body.hooks.map(String) : [];
+        const hooks = libHooks(ids);
+        const inv = agentInvocation(kind, { system: body.system ? String(body.system) : '', prompt: String(body.prompt), model: body.model ? String(body.model) : '', allowAll: !!body.allowAllTools, hooks });
+        const unknown = ids.filter((id) => !hooks.some((hk) => hk.id === id));
+        if (unknown.length) inv.notes.push({ kind: 'warn', text: `hooks not found in ${path.relative(process.cwd(), LIB_DIR) || 'library'}: ${unknown.join(', ')} (the bridge only runs hooks from its own library)` });
         const t0 = Date.now();
         console.log(c.m('◆') + ' ' + c.b(String(body.title || 'step')) + c.dim(` · ${AGENT_CLIS[kind].label} in ${cwd}${body.allowAllTools ? ' · all tools allowed' : ''}`));
         const termLog = logAgentEvent(t0);
         const stream = !!body.stream;
-        const run = runAgent(kind, inv, { cwd, onEvent: (e) => { termLog(e); if (stream && !res.writableEnded) res.write(JSON.stringify(e) + '\n'); } });
         // stream: NDJSON events ({type:'log'}…) and a final {type:'done', output} or {type:'error', error}
+        // Headers first: runAgent emits its start notes (guardrails…) synchronously
         if (stream) res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
+        const run = runAgent(kind, inv, { cwd, onEvent: (e) => { termLog(e); if (stream && !res.writableEnded) res.write(JSON.stringify(e) + '\n'); } });
         let done = false;
         res.on('close', () => { if (!done) { run.kill(); console.log(c.y('  ⏹ cancelled by the app')); } });
         const finish = (ok, payload) => {

@@ -2,6 +2,10 @@
   "name": "Bug fix",
   "description": "From a bug report to a verified fix: root cause analysis, reproduction, minimal fix with regression test and review.",
   "icon": "🐞",
+  "hooks": [
+    "block-dangerous-commands",
+    "protect-secret-files"
+  ],
   "tags": [
     "dev",
     "qa",
