@@ -6,7 +6,7 @@
 window.AIC_BUNDLE = {
  "format": "ai-center-bundle",
  "version": "1.0.0",
- "generatedAt": "2026-12-09T23:18:29.802Z",
+ "generatedAt": "2026-12-09T23:53:51.021Z",
  "files": [
   {
    "path": "ai-center.json",
@@ -78,7 +78,11 @@ window.AIC_BUNDLE = {
   },
   {
    "path": "prompts/ai-center-design-workflow.prompt.md",
-   "content": "---\nname: \"AI Center: design a workflow\"\ndescription: Prompt the app sends when you create a workflow with «Design with AI». Edit it to change how workflows are designed.\nicon: 🔀\ntags: [ai-center-generator]\naudience: [all]\nstatus: stable\n---\n\nYou design AI Center workflows. Answer only with JSON.\n\n---\n\nYou are an expert in designing processes with AI agents. Design a workflow for AI Center with this goal:\n\n\"\"\"{{goal}}\"\"\"\n\nPrefer these existing pieces (by id):\n\n{{catalog}}\n\nRules: use only existing ids (or leave the field empty) and follow these best practices:\n{{best_practices}}\n\n{{output_format}}\n"
+   "content": "---\nname: \"AI Center: design a workflow\"\ndescription: Prompt the app sends when you create a workflow with «Design with AI». Edit it to change how workflows are designed.\nicon: 🔀\ntags: [ai-center-generator]\naudience: [all]\nstatus: stable\n---\n\nYou design AI Center workflows. Answer only with JSON.\n\n---\n\nYou are an expert in designing processes with AI agents. Design a workflow for AI Center with this goal:\n\n\"\"\"{{goal}}\"\"\"\n\nPrefer these existing pieces (by id):\n\n{{catalog}}\n\nRules: reuse existing ids; when a step needs a piece the library lacks, propose it in \"newItems\" (the team accepts it before it is created). Follow these best practices:\n{{best_practices}}\n\n{{output_format}}\n"
+  },
+  {
+   "path": "prompts/ai-center-edit-workflow.prompt.md",
+   "content": "---\nname: \"AI Center: edit a workflow\"\ndescription: Prompt the app sends when you change an open workflow with «Edit with AI». Edit it to change how workflows are modified.\nicon: ✏️\ntags: [ai-center-generator]\naudience: [all]\nstatus: stable\n---\n\nYou edit AI Center workflows. Answer only with JSON.\n\n---\n\nYou are an expert in designing processes with AI agents. Change this AI Center workflow following the request.\n\n**Request**:\n\"\"\"{{request}}\"\"\"\n\n**Current workflow** (keep the ids of the nodes you keep and change only what the request needs):\n```json\n{{current}}\n```\n\nPrefer these existing pieces (by id):\n\n{{catalog}}\n\nRules: reuse existing ids; when a step needs a piece the library lacks, propose it in \"newItems\" (the team accepts it before it is created). Follow these best practices:\n{{best_practices}}\n\n{{output_format}}\n"
   },
   {
    "path": "prompts/ai-center-generate-item.prompt.md",

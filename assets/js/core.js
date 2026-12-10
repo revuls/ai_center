@@ -1081,10 +1081,62 @@
     const note = info && (info.omitted || info.truncated) ? `\n\n_⚠ Limited to ${files.length} file(s)${info.omitted ? `, ${info.omitted} omitted` : ''}; some content may be truncated._` : '';
     return body + note;
   }
-  /** Value of a file/folder input: renders as the files' content; {{name.paths}} gives the list. */
-  function fileValue(files, info) {
-    const lim = info && info.files ? info : limitFiles(files);
-    return { kind: 'files', output: formatFiles(lim.files, lim), paths: lim.files.map((f) => f.path).join(', '), count: lim.files.length, omitted: lim.omitted || 0 };
+  /* Binary inputs (images, PDF…): sent to the AI as attachments, never pasted into the prompt as text */
+  const ATTACH_LIMITS = { maxFileBytes: 5 * 1024 * 1024, maxTotalBytes: 8 * 1024 * 1024, maxFiles: 10 };
+  const MIME_BY_EXT = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp', tif: 'image/tiff', tiff: 'image/tiff', heic: 'image/heic', svg: 'image/svg+xml',
+    pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    dwg: 'application/acad', dxf: 'application/dxf', zip: 'application/zip' };
+  const mimeOf = (p) => MIME_BY_EXT[(String(p).split('.').pop() || '').toLowerCase()] || 'application/octet-stream';
+  /** Image types the vision APIs accept inline. */
+  const isVisionImage = (mime) => /^image\/(png|jpeg|gif|webp)$/.test(String(mime));
+  const fmtBytes = (n) => (n >= 1024 * 1024 ? (n / 1024 / 1024).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
+  /** Attachment { path, mime, size } with its base64 content in a non-enumerable `data` (kept out of run.json and history). */
+  function attachment(p, size, b64, mime) {
+    const a = { path: String(p), mime: mime || mimeOf(p), size: Number(size) || 0 };
+    Object.defineProperty(a, 'data', { value: b64, enumerable: false, writable: true });
+    return a;
+  }
+  /** Keeps the attachments within ATTACH_LIMITS; returns { attachments, skipped: [path…] }. */
+  function limitAttachments(list) {
+    const out = []; const skipped = []; let total = 0;
+    (list || []).forEach((a) => {
+      if (out.length >= ATTACH_LIMITS.maxFiles || a.size > ATTACH_LIMITS.maxFileBytes || total + a.size > ATTACH_LIMITS.maxTotalBytes) { skipped.push(a.path); return; }
+      total += a.size; out.push(a);
+    });
+    return { attachments: out, skipped };
+  }
+  function attachmentsText(atts) {
+    if (!atts || !atts.length) return '';
+    return atts.map((a) => `\`${a.path}\` (${a.mime}, ${fmtBytes(a.size)})`).join(', ') +
+      ` [attached to this request: open or view ${atts.length > 1 ? 'them' : 'it'} to use the content, do not guess it]`;
+  }
+  const unsupportedNote = (list, engine) => list.length ? `\n\n_⚠ ${engine} cannot receive these attached files, so you cannot see them: ${list.map((a) => '`' + a.path + '`').join(', ')}. Say so if they are needed and do not guess their content._` : '';
+  /** Messages API user content: images and PDF as blocks, then the text. Plain string when nothing is attached. */
+  function anthropicContent(composed) {
+    const atts = (composed.attachments || []).filter((a) => a.data);
+    if (!atts.length) return composed.user;
+    const blocks = []; const unsupported = [];
+    atts.forEach((a) => {
+      if (isVisionImage(a.mime)) blocks.push({ type: 'image', source: { type: 'base64', media_type: a.mime, data: a.data } });
+      else if (a.mime === 'application/pdf') blocks.push({ type: 'document', source: { type: 'base64', media_type: a.mime, data: a.data }, title: a.path });
+      else unsupported.push(a);
+    });
+    return [...blocks, { type: 'text', text: composed.user + unsupportedNote(unsupported, 'This engine') }];
+  }
+  /** Chat Completions user content: images as data URLs, then the text. Plain string when nothing is attached. */
+  function openaiContent(composed) {
+    const atts = (composed.attachments || []).filter((a) => a.data);
+    if (!atts.length) return composed.user;
+    const imgs = atts.filter((a) => isVisionImage(a.mime));
+    return [{ type: 'text', text: composed.user + unsupportedNote(atts.filter((a) => !isVisionImage(a.mime)), 'This engine') },
+      ...imgs.map((a) => ({ type: 'image_url', image_url: { url: `data:${a.mime};base64,${a.data}` } }))];
+  }
+  /** Value of a file/folder input: renders as the files' content; {{name.paths}} gives the list. Binary files go in `attachments`. */
+  function fileValue(files, info, attachments) {
+    const lim = info && info.files ? info : limitFiles(files || []);
+    const atts = attachments || [];
+    const output = [lim.files.length ? formatFiles(lim.files, lim) : '', attachmentsText(atts)].filter(Boolean).join('\n\n');
+    return { kind: 'files', output, paths: [...lim.files.map((f) => f.path), ...atts.map((a) => a.path)].join(', '), count: lim.files.length + atts.length, omitted: lim.omitted || 0, attachments: atts };
   }
   const isFileValue = (v) => !!(v && typeof v === 'object' && v.kind === 'files');
   /** Short text for an input value (file inputs show their paths). */
@@ -1099,13 +1151,17 @@
   /** Names of inputs referenced as {{name}} somewhere in the workflow (instructions, vars, deliverables, prompts). */
   function referencedNames(lib, wf) {
     const L = indexLib(lib); const names = new Set();
+    (wf.nodes || []).forEach((n) => nodeRefNames(L, n, names));
+    return names;
+  }
+  /** Names referenced as {{name}} by one node (its texts, vars and prompt). */
+  function nodeRefNames(L, n, names) {
+    names = names || new Set();
     const scan = (t) => extractVars(t).forEach((v) => names.add(v.name.split('.')[0]));
-    (wf.nodes || []).forEach((n) => {
-      scan(n.instructions); scan(n.deliverable); scan(n.question);
-      Object.values(n.vars || {}).forEach(scan);
-      const p = n.prompt && L.get('prompt', n.prompt);
-      if (p) extractVars(p.body).forEach((v) => { if (!(n.vars && n.vars[v.name])) names.add(v.name); });
-    });
+    scan(n.instructions); scan(n.deliverable); scan(n.question);
+    Object.values(n.vars || {}).forEach(scan);
+    const p = n.prompt && L.get('prompt', n.prompt);
+    if (p) extractVars(p.body).forEach((v) => { if (!(n.vars && n.vars[v.name])) names.add(v.name); });
     return names;
   }
 
@@ -1165,9 +1221,14 @@
     const inLines = (wf.inputs || []).map((i) => inputs[i.name] ? `- **${i.label || i.name}**: ${inputText(inputs[i.name])}` : '').filter(Boolean);
     if (inLines.length) usr.push(section('Inputs', inLines.join('\n')));
     const refs = referencedNames(lib, wf);
+    const own = nodeRefNames(indexLib(lib), node);
+    const attachments = [];
     (wf.inputs || []).forEach((i) => {
       const v = inputs[i.name];
-      if (isFileValue(v) && !refs.has(i.name)) usr.push(section(`Input files: ${i.label || i.name}`, v.output));
+      if (!isFileValue(v)) return;
+      if (!refs.has(i.name)) usr.push(section(`Input files: ${i.label || i.name}`, v.output));
+      // Binary files travel with the steps that use the input (or with every step when no step names it)
+      if (own.has(i.name) || !refs.has(i.name)) (v.attachments || []).forEach((a) => { if (a.data) attachments.push(a); });
     });
     const cf = contextPatterns(node, ctx);
     if (extra.contextFiles && extra.contextFiles.files.length) {
@@ -1214,6 +1275,7 @@
       skills: r.skills.map((s) => s.id), knowledge: r.knowledge.map((k) => k.id), mcp: r.mcp.map((m) => m.id),
       model: (r.agent && r.agent.model) || (r.prompt && r.prompt.model) || '',
       files: outFiles,
+      attachments,
       // Workflow guardrails always apply; step hooks add to them (a step can never switch a guardrail off)
       hooks: uniq([...workflowHooks(lib, wf).map((x) => x.id), ...r.hooks.map((x) => x.id)]),
       stepHooks: r.hooks.map((x) => x.id)
@@ -2214,7 +2276,7 @@
     resolveNode, composeStep, composeAgent, runWorkflow, runReport, runFiles, runLogText, fmtDuration, fmtOffset,
     safeRelPath, nodeFiles, extractFiles,
     RESOURCE_MAX_BYTES, isBinary, b64ToBytes, bytesToB64, contentFromBytes, contentToData, contentSize, isExecutable, skillResources,
-    FILE_LIMITS, IGNORED_DIRS, isTextFile, isIgnoredPath, globToRegex, safePattern, matchPaths, limitFiles, formatFiles, fileValue, isFileValue, inputText, referencedNames, contextPatterns,
+    FILE_LIMITS, IGNORED_DIRS, isTextFile, ATTACH_LIMITS, mimeOf, isVisionImage, fmtBytes, attachment, limitAttachments, anthropicContent, openaiContent, isIgnoredPath, globToRegex, safePattern, matchPaths, limitFiles, formatFiles, fileValue, isFileValue, inputText, referencedNames, contextPatterns,
     lint, validateWorkflow,
     workflowRunbook, agentsMd, mermaid, m365Package, m365Instructions, agentBuilderGuide,
     exportCopilot, exportClaude, exportCursor, exportM365, exportGeneric, exportTargets

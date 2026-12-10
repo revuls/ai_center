@@ -73,7 +73,7 @@ Create each item from **+ New**. The **Health** view warns you about broken refe
 ### 5. Shortcuts
 
 - **Import what you already have**: **+ New → Import files…** brings in prompts, agents and instructions you already use in Copilot (`.github/…`, `.chatmode.md`, `SKILL.md`, Cursor rules). Variables are converted automatically.
-- **Workflows with AI**: **New workflow → Design with AI** — describe the process and Copilot or Claude proposes the flow using your pieces.
+- **Workflows with AI**: **New workflow → Design with AI** — describe the process and Copilot or Claude proposes the flow using your pieces. In the editor, **Edit with AI** changes an existing workflow from a request. In both, the AI may propose new agents, prompts, skills, knowledge, MCP servers or hooks the flow needs: you review the changes and accept each piece before it is created.
 - **Everything else with AI**: the **✨ Generate with AI** button in the editor writes a prompt, agent, skill, instruction, knowledge document or MCP server from a description, or improves the current one (**Improve with AI**). Engines: Copilot CLI (with `node cli/aic.mjs serve`), Anthropic, OpenAI-compatible, Azure OpenAI or manual copy/paste. Nothing is saved until you click Save.
 - **Polish existing prompts**: keep the `improve-prompt` prompt before emptying the library and use it to clean up the loose prompts people already have.
 - **From the terminal**: `new` creates items from a template, for example:

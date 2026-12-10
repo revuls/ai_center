@@ -87,6 +87,7 @@ A workflow is a **graph** of connected nodes. You design it by dragging pieces o
 - Connect by dragging from a node's right **●** dot to another node.
 - **Arrange** lays out the graph automatically. **⌘Z** undoes.
 - **Design with AI**: describe the process and click **Generate with AI** (Copilot CLI, Claude Code or Codex via \`node cli/aic.mjs serve\`, or an API key), or copy the prompt into any AI and paste the resulting JSON.
+- **Edit with AI** (editor top bar): describe a change to the open workflow. The AI returns the new flow and, if needed, new agents, prompts, skills, knowledge, MCP servers or hooks. A review dialog lists the changes and each new piece (editable): only what you check is created, as a draft. Then review the canvas and save.
 - **Generate with AI** also works for prompts, agents, skills, instructions, knowledge and MCP servers: the button in the editor writes a new item or improves the current one. You review it before saving.
 
 ## Variables
@@ -98,7 +99,7 @@ A workflow is a **graph** of connected nodes. You design it by dragging pieces o
 
 ## Files as inputs and context
 
-- **File / folder inputs**: in the Start node, set an input's type to *File(s)* or *Folder* (optionally with a filter such as \`**/*.md\`). \`{{name}}\` is replaced by the content of the files; if no step uses it, it is attached to every step.
+- **File / folder inputs**: in the Start node, set an input's type to *File(s)* or *Folder* (optionally with a filter such as \`**/*.md\`). \`{{name}}\` is replaced by the content of the files; if no step uses it, it is attached to every step. Images, PDFs and other binary files are sent to the AI as attachments (up to 5 MB each).
 - **📂 Context files** of a step: files, folders or globs (\`src/**/*.ts\`, \`docs/\`, \`{{suspects}}\`) the step reads as context.
 - **In the app** the runner asks you to choose the files and the context folder (your repository). **In the CLI** use \`--input spec=@path\` and \`--cwd\` / \`--context-dir\`. **Agents with tools** read them directly from the repository.
 - Only text files are read, heavy folders (\`node_modules\`, \`dist\`, \`.git\`…) are skipped and there are size limits; anything left out is flagged in the prompt.

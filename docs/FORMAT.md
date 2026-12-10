@@ -46,7 +46,10 @@ Prompts tagged `ai-center-generator` are not exported to AI tools: they are the 
 |---|---|---|
 | `ai-center-generate-item` | «Generate / Improve with AI» on any item | `{{task}}`, `{{mode}}` (`create`/`improve`), `{{type}}`, `{{type_help}}`, `{{best_practices}}`, `{{request}}`, `{{reference}}` (current version or a library example), `{{team_rules}}`, `{{output_format}}` |
 | `ai-center-generate-<type>` (optional) | Same, only for one type (`agent`, `skill`, `prompt`, `instruction`, `knowledge`, `mcp`, `hook`); overrides the one above | Same |
-| `ai-center-design-workflow` | «Design with AI» for workflows | `{{goal}}`, `{{catalog}}` (agents, prompts, skills and knowledge by id), `{{team_rules}}`, `{{best_practices}}`, `{{output_format}}` |
+| `ai-center-design-workflow` | «Design with AI» for new workflows | `{{goal}}`, `{{catalog}}` (agents, prompts, skills, knowledge, MCP servers and hooks by id), `{{team_rules}}`, `{{best_practices}}`, `{{output_format}}` |
+| `ai-center-edit-workflow` | «Edit with AI» in the workflow editor | `{{request}}`, `{{current}}` (the workflow as JSON, without canvas positions), `{{catalog}}`, `{{team_rules}}`, `{{best_practices}}`, `{{output_format}}` |
+
+Workflow answers may include `newItems`: agents, prompts, skills, knowledge, MCP servers or hooks that the flow needs and the library lacks. The app shows them (with the changes to the flow) in a review dialog: only the pieces you check are created, as `draft`, and the workflow stops referencing the ones you uncheck. Nothing is created or changed until you accept.
 
 `{{output_format}}` is the JSON contract the app parses: if you remove it, the app appends it at the end anyway. Deleting a template or marking it `deprecated` falls back to the built-in default. In the «Generate with AI» dialogs, **🔍 Prompt sent to the AI** shows the exact prompt and lets you edit it for a single run.
 
@@ -204,6 +207,7 @@ Every type has a short list of best practices (`BEST_PRACTICES` in `assets/js/co
 
 - `{{spec}}` is replaced by the content of the files (each one under a `### path` heading in a fenced block); `{{spec.paths}}` gives the list of paths.
 - If no step references the input, its content is attached to **every** step as *Input files*.
+- **Binary files** (images, PDF, Office documents…) are not pasted as text: they travel as **attachments** with the steps that reference the input (or every step, if none does). The Anthropic API receives images and PDF; OpenAI-compatible and Azure receive images; Claude Code, Copilot CLI and Codex get them saved in a temp folder they can read, with the paths in the prompt. With the manual engine, attach them to your chat yourself. Limits: 5 MB per file, 8 MB and 10 files per input. They are not stored in the run history, so a run reopened later no longer has them.
 - **App**: the runner shows *Choose file(s)* / *Choose folder*. **CLI**: `--input spec=@docs/spec.md`, `--input refs=@docs/` (`@` also works for text inputs). **Agents**: the runbook asks for the path and tells them to read it.
 
 **Context files per step** — `contextFiles` lists files, folders (`docs/`) or globs (`src/**/*.ts`, `*.{md,txt}`) relative to a base folder, usually your repository. `{{variables}}` are allowed and a variable may hold several comma-separated paths (e.g. a text input `suspects` = `src/auth/, src/session.ts`); empty variables are ignored.
@@ -212,7 +216,7 @@ Every type has a short list of best practices (`BEST_PRACTICES` in `assets/js/co
 - **CLI**: files are read from `--context-dir` (default `--cwd` or the current folder). Agentic providers (`copilot`, `claude-code`) read the files themselves; force inlining with `--inline-context`.
 - **Agents with tools**: the runbook lists them as *Read first*. Without a folder or reader, the prompt also lists them under *Read these files first*.
 
-Common rules: only text files are read; `.git`, `node_modules`, `dist`, `build`, `vendor`, `.venv`, `runs`… are skipped; paths with `..` or absolute paths are rejected; limits of 60 files, 60,000 characters per file and 240,000 in total (the rest is truncated or omitted and flagged in the prompt). Patterns that match nothing are reported as warnings.
+Common rules: only text files are read as text (binary files of file/folder inputs go as attachments, see above; context files are text only); `.git`, `node_modules`, `dist`, `build`, `vendor`, `.venv`, `runs`… are skipped; paths with `..` or absolute paths are rejected; limits of 60 files, 60,000 characters per file and 240,000 in total (the rest is truncated or omitted and flagged in the prompt). Patterns that match nothing are reported as warnings.
 
 ### Output files
 

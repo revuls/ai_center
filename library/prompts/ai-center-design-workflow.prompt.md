@@ -19,7 +19,7 @@ Prefer these existing pieces (by id):
 
 {{catalog}}
 
-Rules: use only existing ids (or leave the field empty) and follow these best practices:
+Rules: reuse existing ids; when a step needs a piece the library lacks, propose it in "newItems" (the team accepts it before it is created). Follow these best practices:
 {{best_practices}}
 
 {{output_format}}

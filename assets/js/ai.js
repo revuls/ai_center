@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const AIC = window.AIC;
-  const { h, btn, toast, modal, copy } = AIC;
+  const { h, btn, toast, modal, copy, typeColor } = AIC;
   const C = AIC.core;
   const S = AIC.store;
   const V = (AIC.views = AIC.views || {});
@@ -73,8 +73,9 @@
       const p = preview.get();
       return { title: opts.title, system: p.system, user: p.user, full: `${p.system}\n\n---\n\n${p.user}`, agent: null, skills: [], files: [] };
     };
-    const useAnswer = (text, close) => {
-      const err = opts.apply(text);
+    const useAnswer = async (text, close) => {
+      const err = await opts.apply(text);
+      if (err === false) { status.innerHTML = ''; status.append(h('div', { class: 'callout small' }, 'ℹ', h('div', null, opts.discarded || 'Nothing applied. Change the request and generate again.'))); return false; }
       if (err) { status.innerHTML = ''; status.append(h('div', { class: 'callout err small' }, '⚠', h('div', null, err))); return false; }
       close();
       return true;
@@ -108,7 +109,7 @@
           status.append(h('div', { class: 'callout small' }, h('span', { class: 'spinner' }), h('div', null, 'Generating with ', h('b', null, (ENGINES.find((x) => x.value === cfg.provider) || {}).label || cfg.provider), '… this can take a minute.')));
           try {
             const text = await callEngine(cfg, c, ctrl.signal);
-            useAnswer(text || '', close);
+            await useAnswer(text || '', close);
           } catch (err) {
             if (err.name === 'AbortError') return;
             status.innerHTML = '';
@@ -165,8 +166,31 @@ Rules: use only existing ids (or leave the field empty) and follow these best pr
 {{best_practices}}
 
 {{output_format}}`;
+  const DEFAULT_WORKFLOW_EDIT_TEMPLATE = `You edit AI Center workflows. Answer only with JSON.
+
+---
+
+You are an expert in designing processes with AI agents. Change this AI Center workflow following the request.
+
+**Request**:
+"""{{request}}"""
+
+**Current workflow** (keep the ids of the nodes you keep and change only what the request needs):
+\`\`\`json
+{{current}}
+\`\`\`
+
+Prefer these existing pieces (by id):
+
+{{catalog}}
+
+Follow these best practices:
+{{best_practices}}
+
+{{output_format}}`;
   const itemTemplateIds = (type) => ['ai-center-generate-' + type, 'ai-center-generate-item'];
   const WORKFLOW_TEMPLATE_IDS = ['ai-center-design-workflow'];
+  const WORKFLOW_EDIT_TEMPLATE_IDS = ['ai-center-edit-workflow'];
   const teamRules = () => {
     const globals = S.all('instruction').filter((i) => i.global).map((i) => i.body.trim()).join('\n\n');
     return globals ? '# Team rules\n\n' + globals : '';
@@ -192,24 +216,267 @@ Rules: use only existing ids (or leave the field empty) and follow these best pr
     const user = fill(parts.length > 1 ? parts.slice(1).join('---') : parts[0]);
     return { system: system || 'You are a helpful expert assistant.', user, template: tpl ? { id: tpl.id, name: tpl.name } : null };
   }
-  function workflowPrompt(goal) {
+  /* Library pieces a workflow design may propose to create (instructions are not attached to nodes) */
+  const NEW_ITEM_TYPES = ['agent', 'prompt', 'skill', 'knowledge', 'mcp', 'hook'];
+  /** Node field → library type of the ids it holds. */
+  const NODE_REFS = { agent: 'agent', prompt: 'prompt', skills: 'skill', knowledge: 'knowledge', mcp: 'mcp', hooks: 'hook' };
+  /** One line per field of a type, for the newItems contract (ids are listed in the catalog, not here). */
+  function briefFields(type) {
+    return C.FIELDS[type].filter((f) => !SKIP.has(f.key) && f.kind !== 'readonly' && f.kind !== 'combo' && f.key !== 'name' && f.key !== 'description')
+      .map((f) => {
+        const spec = f.kind === 'ref' ? 'id of a ' + f.ref + ' (existing or new) or ""' : f.kind === 'refs' ? 'array of ' + f.ref + ' ids (existing or new)' : fieldSpec(f);
+        return `\`${f.key}\` (${spec})`;
+      }).join(', ');
+  }
+  function workflowCatalog() {
     const cat = (t) => S.all(t).filter((i) => !C.arr(i.tags).includes(GENERATOR_TAG)).map((i) => `- ${i.id}: ${i.name} — ${i.description}`).join('\n') || '- (none)';
-    const catalog = [['Agents', 'agent'], ['Prompts', 'prompt'], ['Skills', 'skill'], ['Knowledge', 'knowledge']].map(([l, t]) => `## ${l}\n${cat(t)}`).join('\n\n');
-    const output_format = `Return ONLY valid JSON with this shape (no extra text):
+    return [['Agents', 'agent'], ['Prompts', 'prompt'], ['Skills', 'skill'], ['Knowledge', 'knowledge'], ['MCP servers', 'mcp'], ['Hooks', 'hook']].map(([l, t]) => `## ${l}\n${cat(t)}`).join('\n\n');
+  }
+  function workflowOutputFormat() {
+    const types = NEW_ITEM_TYPES.map((t) => `- **${t}**: ${briefFields(t) || '(no extra fields)'}. \`body\`: ${C.BODY_LABEL[t]}. ${GUIDE[t] || ''}`).join('\n');
+    return `Return ONLY valid JSON with this shape (no extra text):
 {
   "name": "…", "description": "…", "icon": "🔀",
+  "hooks": ["<guardrail hook id: applies to every agent step>"],
   "inputs": [{"name": "snake_case", "label": "…", "description": "…", "required": true}],
   "nodes": [
     {"id": "start", "type": "start", "title": "Start"},
-    {"id": "n1", "type": "step", "title": "…", "agent": "<agent id>", "prompt": "<optional prompt id>", "skills": ["<id>"], "knowledge": ["<id>"], "instructions": "Use {{input}} and {{output_of_another_step}}", "deliverable": "…", "outputKey": "snake_case"},
+    {"id": "n1", "type": "step", "title": "…", "agent": "<agent id>", "prompt": "<optional prompt id>", "skills": ["<id>"], "knowledge": ["<id>"], "mcp": ["<id>"], "hooks": ["<step hook id>"], "instructions": "Use {{input}} and {{output_of_another_step}}", "deliverable": "…", "outputKey": "snake_case"},
     {"id": "h1", "type": "human", "title": "Review of …", "instructions": "…"},
     {"id": "c1", "type": "condition", "title": "…", "question": "…"},
     {"id": "k1", "type": "check", "title": "Run tests", "command": "npm test"},
     {"id": "end", "type": "end", "title": "End", "deliverable": "…"}
   ],
-  "edges": [{"from": "start", "to": "n1"}, {"from": "c1", "to": "n2", "label": "yes"}, {"from": "h1", "to": "n1", "label": "changes"}, {"from": "k1", "to": "h1", "label": "pass"}, {"from": "k1", "to": "n1", "label": "fail"}]
-}`;
-    return renderTemplate(WORKFLOW_TEMPLATE_IDS, DEFAULT_WORKFLOW_TEMPLATE, { goal: goal || '(describe the process)', catalog, team_rules: teamRules(), best_practices: bpList('workflow'), output_format });
+  "edges": [{"from": "start", "to": "n1"}, {"from": "c1", "to": "n2", "label": "yes"}, {"from": "h1", "to": "n1", "label": "changes"}, {"from": "k1", "to": "h1", "label": "pass"}, {"from": "k1", "to": "n1", "label": "fail"}],
+  "newItems": [{"type": "agent", "id": "kebab-case-id", "name": "…", "description": "…", "icon": "🤖", "tags": ["…"], "body": "…"}]
+}
+
+**Reuse first.** Reference existing pieces by their id. Only when a step really needs a piece that does not exist (an agent role, a prompt, a skill, reference knowledge, an MCP server or a hook), add it to "newItems" with a new kebab-case id and reference that id from the nodes. Propose few, focused pieces (usually 0-4); the team reviews and accepts each one before it is created. Never put real secrets in them. Write each body complete and production-ready, following the best practices of its type. Fields per type (all optional except type, id, name, description and body):
+${types}`;
+  }
+  /** Workflow as the AI sees it when editing: no canvas positions or edge ids. */
+  function workflowForAI(wf) {
+    return {
+      name: wf.name, description: wf.description, icon: wf.icon, hooks: C.arr(wf.hooks), inputs: wf.inputs || [],
+      nodes: (wf.nodes || []).map((n) => { const o = Object.assign({}, n); delete o.x; delete o.y; return o; }),
+      edges: (wf.edges || []).map((e) => { const o = { from: e.from, to: e.to }; if (e.label) o.label = e.label; return o; })
+    };
+  }
+  /** Prompt to design a workflow (no current) or to change one (current = the workflow being edited). */
+  function workflowPrompt(goal, current) {
+    const ctx = { catalog: workflowCatalog(), team_rules: teamRules(), best_practices: bpList('workflow'), output_format: workflowOutputFormat() };
+    if (current) return renderTemplate(WORKFLOW_EDIT_TEMPLATE_IDS, DEFAULT_WORKFLOW_EDIT_TEMPLATE, Object.assign(ctx, { request: goal || '(describe the change)', current: JSON.stringify(workflowForAI(current), null, 2) }));
+    return renderTemplate(WORKFLOW_TEMPLATE_IDS, DEFAULT_WORKFLOW_TEMPLATE, Object.assign(ctx, { goal: goal || '(describe the process)' }));
+  }
+
+  /* ---------- workflow proposals: the AI answer, checked and ready for review ---------- */
+  /** Renames/removes ids in the node reference fields. map(type, id) → id | '' (remove). */
+  function mapNodeRefs(nodes, map) {
+    nodes.forEach((n) => Object.entries(NODE_REFS).forEach(([key, type]) => {
+      if (!(key in n)) return;
+      if (Array.isArray(n[key])) n[key] = C.uniq(n[key].map((id) => map(type, String(id))));
+      else if (n[key]) n[key] = map(type, String(n[key]));
+    }));
+  }
+  /**
+   * Parses the AI answer into { wf, base, items, reused, changes }.
+   * base = the workflow being edited (null when designing a new one). items = proposed new library pieces:
+   * [{ key, item, usedBy }]; reused = proposals dropped because that id already exists in the library.
+   */
+  function workflowProposal(text, base) {
+    const data = C.parseLooseJson(text);
+    if (!data || typeof data !== 'object' || Array.isArray(data) || !Array.isArray(data.nodes)) throw new Error('The JSON has no "nodes" list: it must be the workflow object');
+    // 1. New pieces: final ids first (unique in the library and among themselves), then the validated fields
+    const raws = (Array.isArray(data.newItems) ? data.newItems : []).filter((r) => r && typeof r === 'object' && NEW_ITEM_TYPES.includes(String(r.type || '').toLowerCase()) && String(r.name || '').trim());
+    const rename = {}; const known = {}; const reused = []; const taken = new Set();
+    const planned = [];
+    raws.forEach((r) => {
+      const type = String(r.type).toLowerCase();
+      const asked = C.slugify(r.id || r.name);
+      if (S.get(type, asked)) { reused.push(type + ':' + asked); return; }
+      let id = asked; let i = 2;
+      while (S.get(type, id) || taken.has(type + ':' + id)) id = asked + '-' + i++;
+      taken.add(type + ':' + id);
+      rename[type + ':' + asked] = id;
+      if (r.id && String(r.id) !== asked) rename[type + ':' + String(r.id)] = id;
+      (known[type] = known[type] || new Set()).add(id);
+      planned.push({ type, id, raw: r });
+    });
+    const ren = (type, id) => rename[type + ':' + id] || id;
+    const items = [];
+    planned.forEach(({ type, id, raw }) => {
+      const src = Object.assign({}, raw);
+      C.FIELDS[type].forEach((f) => {
+        if (f.kind === 'refs' && Array.isArray(src[f.key])) src[f.key] = src[f.key].map((x) => ren(f.ref, String(x)));
+        if (f.kind === 'ref' && src[f.key]) src[f.key] = ren(f.ref, String(src[f.key]));
+      });
+      let patch;
+      try { patch = itemPatch(type, src, known); } catch (e) { return; }
+      if (!patch.body || !patch.body.trim()) return;
+      const item = C.newItem(type, Object.assign({ author: S.prefs.author, area: S.prefs.area, targets: (S.lib.config.defaultTargets || []).slice() }, patch));
+      item.id = id; item.status = 'draft';
+      items.push({ key: type + ':' + id, item, usedBy: [] });
+    });
+    // 2. The workflow
+    let wf;
+    if (base) {
+      wf = C.clone(base);
+      ['name', 'description', 'icon'].forEach((k) => { if (typeof data[k] === 'string' && data[k].trim()) wf[k] = data[k].trim(); });
+      if (Array.isArray(data.inputs)) wf.inputs = data.inputs;
+      if (Array.isArray(data.hooks)) wf.hooks = data.hooks.map(String);
+      wf.nodes = C.clone(data.nodes);
+      wf.edges = Array.isArray(data.edges) ? C.clone(data.edges) : [];
+    } else {
+      const fresh = C.newItem('workflow', { author: S.prefs.author, area: S.prefs.area }, { lib: S.lib });
+      const guard = C.arr(fresh.hooks);
+      wf = Object.assign(fresh, C.clone(data), { type: 'workflow', id: '' });
+      wf.hooks = C.uniq([...guard, ...C.arr(data.hooks).map(String)]);
+    }
+    delete wf.newItems;
+    C.normalizeItem(wf);
+    wf.nodes = wf.nodes.filter((n) => n && typeof n === 'object');
+    wf.nodes.forEach((n) => { if (!n.id) n.id = C.uid('n'); n.id = String(n.id); });
+    wf.edges = wf.edges.filter((e) => e && e.from && e.to).map((e) => Object.assign({}, e, { id: C.uid('e'), from: String(e.from), to: String(e.to) }));
+    mapNodeRefs(wf.nodes, ren);
+    wf.hooks = C.uniq(C.arr(wf.hooks).map((id) => ren('hook', id)));
+    items.forEach((p) => {
+      const [type, id] = p.key.split(':');
+      wf.nodes.forEach((n) => Object.entries(NODE_REFS).forEach(([key, t]) => { if (t === type && C.arr(n[key]).includes(id)) p.usedBy.push(n.title || n.id); }));
+      if (type === 'hook' && wf.hooks.includes(id)) p.usedBy.push('Guardrail of the workflow');
+      items.filter((o) => o !== p).forEach((o) => C.FIELDS[o.item.type].forEach((f) => { if (f.ref === type && C.arr(o.item[f.key]).includes(id)) p.usedBy.push(o.item.name); }));
+    });
+    // 3. Positions: keep the ones of the nodes that stay, place the new ones next to a neighbour
+    if (base) {
+      const old = Object.fromEntries((base.nodes || []).map((n) => [n.id, n]));
+      wf.nodes.forEach((n) => { if (old[n.id]) { n.x = old[n.id].x; n.y = old[n.id].y; } });
+      const maxX = Math.max(0, ...wf.nodes.filter((n) => n.x !== undefined).map((n) => n.x));
+      let free = 0;
+      for (let pass = 0; pass < 3; pass++) wf.nodes.forEach((n) => {
+        if (n.x !== undefined) return;
+        const e = wf.edges.find((x) => x.to === n.id && wf.nodes.some((m) => m.id === x.from && m.x !== undefined));
+        const prev = e && wf.nodes.find((m) => m.id === e.from);
+        if (prev) { n.x = prev.x + 290; n.y = prev.y + 150; }
+        else if (pass === 2) { n.x = maxX + 290; n.y = 60 + free++ * 150; }
+      });
+    } else C.autoLayout(wf);
+    return { wf, base: base || null, items, reused, changes: base ? workflowChanges(base, wf) : null };
+  }
+  /** Human-readable list of what a proposal changes in the current workflow. */
+  function workflowChanges(a, b) {
+    const out = [];
+    const strip = (n) => { const o = Object.assign({}, n); delete o.x; delete o.y; return JSON.stringify(o); };
+    const title = (n) => '«' + (n.title || n.id) + '»';
+    const A = Object.fromEntries(a.nodes.map((n) => [n.id, n]));
+    const B = Object.fromEntries(b.nodes.map((n) => [n.id, n]));
+    if (a.name !== b.name) out.push(['~', 'Name: ' + b.name]);
+    if (a.description !== b.description) out.push(['~', 'Description updated']);
+    b.nodes.filter((n) => !A[n.id]).forEach((n) => out.push(['+', 'New ' + ((C.NODE_TYPES[n.type] || {}).label || n.type).toLowerCase() + ' ' + title(n)]));
+    b.nodes.filter((n) => A[n.id] && strip(A[n.id]) !== strip(n)).forEach((n) => out.push(['~', 'Changed ' + title(n)]));
+    a.nodes.filter((n) => !B[n.id]).forEach((n) => out.push(['−', 'Removed ' + title(n)]));
+    const ek = (e) => e.from + '>' + e.to + '>' + (e.label || '');
+    const ea = new Set(a.edges.map(ek)); const eb = new Set(b.edges.map(ek));
+    const addE = [...eb].filter((k) => !ea.has(k)).length; const delE = [...ea].filter((k) => !eb.has(k)).length;
+    if (addE || delE) out.push(['~', `Connections: ${addE} added, ${delE} removed`]);
+    if (JSON.stringify(a.inputs) !== JSON.stringify(b.inputs)) out.push(['~', 'Inputs: ' + (b.inputs.map((i) => i.name).join(', ') || '(none)')]);
+    C.arr(b.hooks).filter((x) => !C.arr(a.hooks).includes(x)).forEach((x) => out.push(['+', 'Guardrail hook ' + x]));
+    C.arr(a.hooks).filter((x) => !C.arr(b.hooks).includes(x)).forEach((x) => out.push(['−', 'Guardrail hook removed: ' + x + ' (less safety net)']));
+    return out;
+  }
+  /**
+   * Shows the proposal and asks to accept it. Checked pieces are saved to the library (draft); references to the
+   * unchecked ones are removed. Resolves to the workflow to apply, or null if cancelled.
+   * A design without new pieces needs no review (the canvas itself is the preview).
+   */
+  function reviewWorkflow(p) {
+    if (!p.base && !p.items.length) return Promise.resolve(p.wf);
+    return new Promise((resolve) => {
+      let result = null;
+      const chosen = new Set(p.items.map((x) => x.key));
+      const sec = (t) => h('div', { class: 'section-title', style: { marginTop: '6px' } }, t);
+      const body = h('div', { class: 'col', style: { gap: '10px' } });
+      if (p.changes) {
+        body.append(sec('🔀 Changes to the workflow'));
+        body.append(p.changes.length
+          ? h('ul', { class: 'small', style: { margin: 0, paddingLeft: '18px' } }, ...p.changes.map(([k, t]) => h('li', { style: { color: k === '+' ? 'var(--ok)' : k === '−' ? 'var(--err)' : '' } }, t)))
+          : h('div', { class: 'muted small' }, 'No changes to the flow.'));
+      }
+      if (p.items.length) {
+        body.append(sec(`🧩 New library pieces (${p.items.length})`),
+          h('div', { class: 'muted small' }, 'Checked pieces are created in the library as drafts when you accept. Unchecked ones are not created and the workflow stops using them. You can edit them later like any other item.'));
+        p.items.forEach((x) => {
+          const it = x.item;
+          const T = C.TYPES[it.type];
+          const ta = h('textarea', { rows: 12, class: 'code', value: it.body, oninput: (e) => { it.body = e.target.value; } });
+          const card = h('div', { class: 'card card-pad col', style: { gap: '6px', borderLeft: '3px solid ' + typeColor(it.type) } },
+            h('label', { class: 'row', style: { gap: '8px', alignItems: 'flex-start', cursor: 'pointer' } },
+              h('input', { type: 'checkbox', checked: true, style: { marginTop: '4px' }, onchange: (e) => { e.target.checked ? chosen.add(x.key) : chosen.delete(x.key); card.style.opacity = e.target.checked ? '' : '.55'; upd(); } }),
+              h('div', { class: 'grow' },
+                h('div', { class: 'row wrap', style: { gap: '6px' } }, h('span', null, it.icon || T.icon), h('b', null, it.name), h('span', { class: 'chip' }, T.singular), h('code', { class: 'small' }, it.id)),
+                h('div', { class: 'small' }, it.description),
+                x.usedBy.length ? h('div', { class: 'muted small' }, 'Used by: ' + C.uniq(x.usedBy).join(', ')) : h('div', { class: 'muted small' }, 'Not used by any node yet'))),
+            h('details', null, h('summary', { class: 'small', style: { cursor: 'pointer' } }, 'Review / edit content'), h('div', { style: { marginTop: '6px' } }, ta)));
+          body.append(card);
+        });
+      }
+      if (p.reused.length) body.append(h('div', { class: 'muted small' }, 'Already in the library, reused as is: ', ...p.reused.map((k) => h('code', { style: { marginRight: '6px' } }, k))));
+      const okBtn = btn('Accept', async () => {
+        okBtn.disabled = true;
+        try { result = await acceptProposal(p, chosen); m.close(); }
+        catch (e) { toast('Error: ' + e.message, 'err'); okBtn.disabled = false; }
+      }, { cls: 'primary', icon: 'check' });
+      const upd = () => { okBtn.querySelector('span:last-child').textContent = chosen.size ? `Accept and create ${chosen.size} piece${chosen.size > 1 ? 's' : ''}` : 'Accept'; };
+      upd();
+      const m = modal({
+        title: p.base ? 'Review the AI changes' : 'Review the proposed workflow', titleIcon: '🔎', size: 'wide', sticky: true, body,
+        foot: (close) => [btn('Discard', () => close(), { cls: 'ghost' }), okBtn],
+        onClose: () => resolve(result)
+      });
+    });
+  }
+  /** Saves the chosen pieces and drops references to the rejected ones. Returns the workflow to apply. */
+  async function acceptProposal(p, chosen) {
+    const rejected = new Set(p.items.map((x) => x.key).filter((k) => !chosen.has(k)));
+    const keep = (type, id) => (rejected.has(type + ':' + id) ? '' : id);
+    const wf = p.wf;
+    mapNodeRefs(wf.nodes, keep);
+    wf.hooks = C.arr(wf.hooks).filter((id) => keep('hook', id));
+    const saved = [];
+    for (const x of p.items) {
+      if (!chosen.has(x.key)) continue;
+      const it = x.item;
+      C.FIELDS[it.type].forEach((f) => {
+        if (f.kind === 'refs') it[f.key] = C.arr(it[f.key]).filter((id) => keep(f.ref, id));
+        if (f.kind === 'ref' && it[f.key]) it[f.key] = keep(f.ref, it[f.key]);
+      });
+      if (!it.body.endsWith('\n')) it.body += '\n';
+      await S.save(it, null, { quiet: true });
+      saved.push(it);
+    }
+    if (saved.length) {
+      S.emit('change');
+      toast(`🧩 Created ${saved.length} piece${saved.length > 1 ? 's' : ''} in the library: ` + saved.map((i) => i.name).join(', '), 'ok', 5000);
+    }
+    return wf;
+  }
+  /** «Edit with AI» for an open workflow. onApply(wf) receives the accepted workflow (pieces already saved). */
+  function editWorkflow(current, onApply) {
+    return aiDialog({
+      title: 'Edit workflow with AI',
+      intro: 'Describe the change. The AI rewrites the flow and, if a step needs a piece that the library lacks (agent, prompt, skill, knowledge, MCP server, hook), proposes it. You review every change and accept each new piece before anything is created.',
+      label: 'What should change?',
+      placeholder: 'e.g. Add a security review before the human approval, and a Check node that runs npm test after implementing with a way back on failure.',
+      discarded: 'Proposal discarded: nothing was changed. Adjust the request and generate again.',
+      build: (request) => workflowPrompt(request, current),
+      apply: async (text) => {
+        let p;
+        try { p = workflowProposal(text, current); } catch (e) { return 'Could not use the answer: ' + e.message; }
+        const wf = await reviewWorkflow(p);
+        if (!wf) return false;
+        onApply(wf);
+        toast('✨ Changes applied: review the canvas and save', 'ok', 4000);
+        return undefined;
+      }
+    });
   }
 
   /**
@@ -312,7 +579,8 @@ Rules: use only existing ids (or leave the field empty) and follow these best pr
     });
   }
   /** Validates the AI answer against the type fields; returns a patch for the draft. */
-  function itemPatch(type, data) {
+  function itemPatch(type, data, extra) {
+    const exists = (t, id) => !!S.get(t, id) || !!(extra && extra[t] && extra[t].has(id));
     if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('The answer is not a JSON object');
     if (!String(data.name || '').trim()) throw new Error('The answer has no "name"');
     const patch = { name: String(data.name).trim(), description: String(data.description || '').trim() };
@@ -321,9 +589,9 @@ Rules: use only existing ids (or leave the field empty) and follow these best pr
       let v = data[f.key];
       if (['tags', 'list', 'refs', 'multi'].includes(f.kind)) {
         v = (Array.isArray(v) ? v : [v]).filter((x) => x !== null && x !== undefined && x !== '').map(String);
-        if (f.kind === 'refs') v = v.filter((id) => S.get(f.ref, id));
+        if (f.kind === 'refs') v = v.filter((id) => exists(f.ref, id));
         if (f.kind === 'multi') v = v.filter((x) => f.options.some((o) => o.value === x));
-      } else if (f.kind === 'ref') v = v && S.get(f.ref, String(v)) ? String(v) : '';
+      } else if (f.kind === 'ref') v = v && exists(f.ref, String(v)) ? String(v) : '';
       else if (f.kind === 'select') { if (!f.options.some((o) => o.value === v)) return; }
       else if (f.kind === 'bool') v = v === true || v === 'true';
       else if (f.kind === 'kv') { if (!v || typeof v !== 'object' || Array.isArray(v)) return; v = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, String(x)])); }
@@ -361,5 +629,5 @@ Rules: use only existing ids (or leave the field empty) and follow these best pr
     });
   }
 
-  AIC.ai = { bpList, ENGINES, engineConfig, enginePanel, callEngine, aiDialog, generateItem, itemPrompt, itemPatch, workflowPrompt, promptPreview, GENERATOR_TAG };
+  AIC.ai = { bpList, ENGINES, engineConfig, enginePanel, callEngine, aiDialog, generateItem, itemPrompt, itemPatch, workflowPrompt, workflowProposal, reviewWorkflow, editWorkflow, promptPreview, GENERATOR_TAG };
 })();
