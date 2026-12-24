@@ -8,9 +8,9 @@ metadata:
   audience: po, business, dev
   targets: any
   status: stable
-  version: "1.0.0"
+  version: "1.0.1"
   author: AI Center
-  updated: 2026-10-24
+  updated: 2026-12-24
 ---
 
 # User story writing
@@ -22,10 +22,15 @@ metadata:
 ## Procedure
 1. Identify **who** (role/persona), **what** they need and **why** (value).
 2. Write: **As** <role> **I want** <capability> **so that** <benefit>.
-3. If it is too big, **split** it by workflow, business rule, data or interface (SPIDR).
+3. If it is too big, **split** it by workflow, business rule, data or interface (SPIDR), and say which one you used.
 4. Write **acceptance criteria** in Gherkin (3-7 scenarios): happy path, alternatives and errors.
 5. Add **notes**: dependencies, out of scope, open questions, success metrics.
 6. Check **INVEST**.
+
+## Reviewing an existing story
+1. Start with the verdict: ready or not ready.
+2. Go through **INVEST** by name and say which criteria fail and why.
+3. Rewrite the story with the template below, Gherkin included. Mark what only the team can answer as an open question.
 
 ## Template
 ```markdown
