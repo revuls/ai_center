@@ -105,3 +105,18 @@ test('improve saves on «y» and not on «n»', () => {
 test('numeric options without a value are rejected', () => {
   assert.equal(labLib().cli(['eval', 'greet', '--target']).status, 1);
 });
+
+test('the bundle lists files in the same order on every system', () => {
+  const root = fs.mkdtempSync(path.join(dir, 'order-'));
+  fs.mkdirSync(path.join(root, 'skills/s/scripts'), { recursive: true }); fs.writeFileSync(path.join(root, 'ai-center.json'), '{}');
+  // Reversed readdir: what another file system could return
+  const shim = path.join(root, 'shim.cjs');
+  fs.writeFileSync(shim, "const fs = require('fs'); const real = fs.readdirSync; fs.readdirSync = (...a) => real(...a).reverse();");
+  fs.writeFileSync(path.join(root, 'skills/s/SKILL.md'), '---\nname: s\ndescription: Skill used to check the order\n---\nHi\n');
+  for (const n of ['b', 'c', 'a']) fs.writeFileSync(path.join(root, 'skills/s/scripts', n + '.sh'), 'echo ' + n);
+  const bundle = (...node) => {
+    const r = spawnSync(process.execPath, [...node, CLI, 'bundle', '--lib', root], { encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr);
+    return fs.readFileSync(path.join(root, 'library.bundle.js'), 'utf8').replace(/.*generatedAt.*/, '');
+  };
+  assert.equal(bundle(), bundle('--require', shim));
+});
