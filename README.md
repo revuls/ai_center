@@ -173,6 +173,10 @@ node cli/aic.mjs runbook feature-e2e --flavor copilot   # E2E runbook of a workf
 node cli/aic.mjs run bugfix --input symptoms="…" --provider copilot --cwd ../my-repo
 node cli/aic.mjs run meeting-to-actions --input meeting="…" --provider codex --write-files ../my-repo
 node cli/aic.mjs run bugfix --input symptoms="…" --input suspects="src/auth/" --input spec=@docs/spec.md --cwd ../my-repo --provider claude-code
+node cli/aic.mjs eval conventional-commits --provider claude-code --model haiku     # score a skill, with and without it
+node cli/aic.mjs improve conventional-commits --provider claude-code --model haiku --judge-model opus   # improvement loop
+node cli/aic.mjs schedule add morning --workflow meeting-to-actions --cron "0 9 * * 1-5" --input meeting=@notes/today.md   # run it by itself
+node cli/aic.mjs resume                                 # runs waiting for your review
 node cli/aic.mjs agents-md                              # regenerate this repo's AGENTS.md
 ```
 

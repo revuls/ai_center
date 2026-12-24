@@ -169,10 +169,17 @@ Usage counts against your plan's limits. When you hit them, the engine stops ans
 
    | Engine | Choose | Extra settings |
    |---|---|---|
-   | GitHub Copilot | 🐙 GitHub Copilot CLI | Model: optional |
-   | Claude | ✳️ Claude Code | Model: optional (`sonnet`, `opus`…) |
-   | ChatGPT | ⬛ Codex CLI | Model: optional |
+   | GitHub Copilot | 🐙 GitHub Copilot CLI | Model: pick one or keep the default |
+   | Claude | ✳️ Claude Code | Model: pick one (`sonnet`, `opus`…) or keep the default |
+   | ChatGPT | ⬛ Codex CLI | Model: pick one or keep the default |
    | Ollama | 🟢 OpenAI-compatible | Base URL `http://localhost:11434/v1` · Model `llama3.2` · API key empty |
+
+### Choosing the model
+
+- The **Model** dropdown lists the models of each engine. **Other…** accepts any id.
+- **Load list** reads the real list from the Anthropic API or from an OpenAI-compatible server (Ollama included). Claude Code, Copilot CLI and Codex use the team list in **Settings → AI models**.
+- Copilot starts with an empty list because it depends on your plan: type `/model` in Copilot CLI to see yours and add them in Settings.
+- Steps, prompts and agents can have their own model, which wins over this one. Tick **Use this model in every step** to ignore them.
 
 ## What you can do
 

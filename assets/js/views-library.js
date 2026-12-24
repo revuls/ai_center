@@ -169,6 +169,7 @@
     const v = item[f.key];
     switch (f.kind) {
       case 'text': return h('input', { type: 'text', value: v || '', placeholder: f.placeholder || '', oninput: (e) => set(e.target.value) });
+      case 'model': return V.preferredModel(v, set);
       case 'combo': {
         const dl = 'dl-' + Math.random().toString(36).slice(2);
         return h('div', null,
@@ -367,6 +368,7 @@
       AIC.app.route();
     }), { icon: 'sparkle', title: 'Write or rewrite this ' + T.singular.toLowerCase() + ' with an AI engine (Copilot CLI, API or copy/paste)' });
     const useActions = [aiBtn];
+    if (type === 'skill' && existing) useActions.push(btn('Evaluate', () => go('#/evals/' + encodeURIComponent(existing.id)), { icon: 'play', title: 'Score this skill on real tasks and improve it in a loop' }));
     if (type === 'prompt') useActions.push(btn('Use', () => V.usePrompt(draft), { icon: 'play', cls: 'primary' }));
     if (type === 'agent') useActions.push(btn('Use / deploy', (e) => V.useAgent(draft, e.currentTarget), { icon: 'play' }));
 

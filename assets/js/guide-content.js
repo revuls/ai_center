@@ -355,6 +355,60 @@ See \`docs/FORMAT.md\` for the full specification.
 `
     },
     {
+      id: 'evals', icon: '🧪', title: 'Evaluate and improve skills',
+      md: `# Evaluate and improve skills
+
+Open a skill and click **Evaluate**. The page scores it on real tasks and can improve it in a loop.
+
+1. **Cases**: write about 8 tasks people really ask, or click *Draft with AI* and review them. Each one has checks: exact ones (contains, regex, max. words) or an *AI judge* with a yes/no criterion.
+2. **Holdout**: tick it in about a third of the cases. The AI that rewrites the skill never sees them, so they show whether the improvement is real.
+3. **Evaluate**: compares the score with and without the skill. If both are the same, the skill adds nothing to those tasks.
+4. **Improve in a loop**: the AI rewrites the skill from the failures and scores it again until it reaches the target or stops improving. You see the diff and decide.
+
+> No loop makes a skill perfect: it makes it pass **your** cases. Good cases matter more than more rounds.
+
+- The page shows how many AI calls it will make, and *Max. AI calls* is a hard limit.
+- Use the model your team will use to answer, and a stronger one to judge.
+- Scores change a little between runs. Raise *Repeats per case* before trusting a small difference.
+- Answers are text only: skills that need tools or their own scripts cannot be measured this way.
+
+From the terminal:
+
+\`\`\`bash
+node cli/aic.mjs eval conventional-commits --provider claude-code --model haiku
+node cli/aic.mjs improve conventional-commits --provider claude-code --model haiku --judge-model opus
+\`\`\`
+`
+    },
+    {
+      id: 'schedules', icon: '⏰', title: 'Schedules',
+      md: `# Schedules
+
+**Schedules** runs a workflow, or evaluates or improves a skill, at fixed times on this computer (macOS), even with AI Center closed.
+
+1. Open the app from \`node cli/aic.mjs serve\` and go to **Schedules → New schedule**.
+2. Choose what to run, its inputs, the time and the AI engine.
+3. **Save and turn on**, then click **Run now** once to check that everything works without you.
+
+## Good to know
+
+- **Asleep**: a missed run starts when the computer wakes up. **Off or signed out**: that run is lost.
+- **Human reviews** stop the run and you get a notification. Open **Runs** or **Schedules**, read what it did and approve it or request changes: it continues from there with the app open or closed.
+- **An improved skill waits for you** in the same place, with the changes and a button to save them.
+- **The AI works unattended**: it can edit files and run commands in the working folder. Use a separate copy of the repository when in doubt.
+- If the file of a schedule changes (for example with a \`git pull\`), it does not run until you review it and turn it on again.
+- Two runs of the same schedule never overlap, and the time limit stops one that hangs.
+
+From the terminal:
+
+\`\`\`bash
+node cli/aic.mjs schedule
+node cli/aic.mjs schedule add morning --workflow meeting-to-actions --cron "0 9 * * 1-5" --input meeting=@notes/today.md
+node cli/aic.mjs schedule log morning
+\`\`\`
+`
+    },
+    {
       id: 'faq', icon: '❓', title: 'FAQ',
       md: `# Frequently asked questions
 

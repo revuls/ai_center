@@ -5,6 +5,7 @@
   "description": "Team framework for working with AI: prompts, agents, skills, knowledge, MCP and E2E workflows in files. Ready for GitHub Copilot, Copilot M365 and any AI.",
   "engines": { "node": ">=18" },
   "scripts": {
+    "test": "node --test tests/engine.test.mjs tests/evals.test.mjs tests/schedule.test.mjs tests/resume.test.mjs tests/cli.test.mjs",
     "lint": "node cli/aic.mjs lint",
     "bundle": "node cli/aic.mjs bundle",
     "agents-md": "node cli/aic.mjs agents-md",

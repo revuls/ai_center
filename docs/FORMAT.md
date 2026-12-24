@@ -89,6 +89,27 @@ metadata:
 ---
 ```
 
+### Evaluation cases · `skills/<id>/evals/evals.json`
+
+Optional. Real tasks that tell whether the skill works. They stay in the library: exports leave `evals/` out.
+
+```json
+{
+  "target": 90,
+  "cases": [
+    { "id": "bug-with-issue", "prompt": "Commit message for…",
+      "checks": [{ "type": "regex", "value": "^fix(\\(.+\\))?: " }, { "type": "judge", "value": "Explains why the change was needed" }] },
+    { "id": "docs-only", "holdout": true, "prompt": "…", "checks": [{ "type": "contains", "value": "docs" }] }
+  ]
+}
+```
+
+- **checks**: `contains`, `not_contains` (ignore case), `regex`, `not_regex` (`^` and `$` match each line), `max_words`, and `judge` (an AI decides whether the answer meets the criterion). Prefer the exact ones: they are free and always give the same result.
+- **Score**: percentage of checks passed in each case, averaged over the cases. The same cases run without the skill to show what it adds.
+- **holdout**: cases the improvement loop never shows to the AI that rewrites the skill. Keep about a third.
+- **Loop**: evaluate → rewrite from the failures → evaluate again, always from the best version. It ends on the target, after `patience` rounds without improving, at the round limit or at the AI call limit. A version is proposed only if it scores better and does not get worse on the holdout cases, and it is saved only when a person accepts it (or with `--auto-approve`).
+- The AI answers with text, without tools, from an empty folder, and only `SKILL.md` is sent. Skills whose value is in running commands or in their scripts cannot be measured this way. With Claude Code, Copilot CLI and Codex, your personal settings on this machine still apply.
+
 ## 📏 Instruction · `instructions/<id>.instructions.md`
 
 | Field | Description |
@@ -174,7 +195,7 @@ Every type has a short list of best practices (`BEST_PRACTICES` in `assets/js/co
     { "id": "start", "type": "start", "title": "Start", "x": 40, "y": 200 },
     { "id": "n1", "type": "step", "title": "Refine", "agent": "product-owner", "prompt": "refine-idea",
       "skills": [], "knowledge": [], "mcp": [], "hooks": [], "instructions": "Use {{idea}}", "deliverable": "…",
-      "outputKey": "stories", "context": "prev", "vars": { "idea": "{{idea}}" },
+      "outputKey": "stories", "context": "prev", "model": "opus", "vars": { "idea": "{{idea}}" },
       "contextFiles": ["src/**/*.ts", "docs/architecture/"],
       "files": ["docs/stories/{{idea_slug}}.md"], "x": 260, "y": 180 },
     { "id": "h1", "type": "human", "title": "Approval", "owner": "PO", "instructions": "…" },
@@ -199,7 +220,12 @@ Every type has a short list of best practices (`BEST_PRACTICES` in `assets/js/co
 - **files** (steps and end): files the step must produce, as relative paths (`{{variables}}` allowed). See *Output files* below.
 - **contextFiles** (steps, decisions and end): files or folders the step reads as context. See *Input and context files* below.
 - Variables: `{{input}}`, `{{outputKey}}`, `{{prev}}`, `{{steps.<id>.output}}`.
-- Limit of 5 iterations per node to avoid infinite loops.
+- Limit of 5 iterations per node to avoid infinite loops. A loop that uses them all ends the run with status `error`; it is never reported as completed.
+- **model** (steps, decisions and end): optional. Each one runs with the first model its engine can run, in this order: node > prompt > agent > model of the run (`--model`, or the one picked in the Runner). `--force-model`, or the matching box in the Runner, ignores the first three.
+  - Claude engines accept ids (`claude-opus-5-6`) and display names (`Claude Opus 5.6`); Claude Code also accepts aliases (`opus`).
+  - The other engines use a preferred model only if it is in their list (`models` in `ai-center.json`, or the list loaded from the provider). An exact id set on the node is always sent.
+- Without a terminal (cron, CI) a human review is never approved by itself: the run stops with status `pending-review`. `--auto-approve` approves every review.
+- Exit codes of `aic run`: `0` completed, `1` error, `2` waiting for a human review.
 
 ### Input and context files
 
@@ -236,8 +262,49 @@ When a step declares `files`, its prompt asks the AI to return **each file compl
 - **Agents with tools** (Copilot agent mode, coding agent, `--provider copilot` / `claude-code`): the runbook tells them to create the files directly in the repository.
 - Declared files that the AI did not return are listed as *Missing files* in the report.
 
+## ⏰ Schedule · `schedules/<id>.schedule.json`
+
+Runs a workflow, or evaluates or improves a skill, at fixed times on this computer.
+
+```json
+{
+  "name": "Morning summary", "workflow": "meeting-to-actions", "cron": "0 9 * * 1-5",
+  "inputs": { "meeting": "@/Users/me/notes/today.md" },
+  "provider": "claude-code", "model": "sonnet", "cwd": "/Users/me/my-repo",
+  "autoApprove": false, "maxMinutes": 120, "notify": "always"
+}
+```
+
+- For a skill, replace `workflow` and `inputs` with `"skill": "<id>", "action": "improve"` (or `eval`), and optionally `judgeModel`.
+- **cron**: minute, hour, day, month, weekday, in the local time of the computer. Lists, ranges, steps, names (`mon-fri`) and `@hourly`, `@daily`, `@weekly`, `@monthly`. With both day and weekday set, either one is enough.
+- **Turning it on** is per computer (`aic schedule on <id>` or the switch in **Schedules**) and creates a LaunchAgent in `~/Library/LaunchAgents`. On other systems the command prints the line for `crontab`.
+- **Editing the file turns it off in practice**: a schedule runs only as it was when someone turned it on. After a change, also one that comes from Git, review it and turn it on again. This covers the schedule file, not the workflow it launches.
+- **Asleep or off**: launchd runs a missed schedule when the computer wakes up, once. If it was off or you were signed out, that run is lost.
+- **Never two at once**: if the previous run of the same schedule is still going, the new one is skipped. `maxMinutes` stops a run that hangs.
+- **Human reviews** stop the run as `pending-review` unless `autoApprove` is true. Answer it in **Runs** or **Schedules**, or with `aic resume`, and the run continues from there (see below). While it waits, the schedule keeps launching new runs.
+- **API engines** (`anthropic`, `openai`, `azure`) are not accepted: scheduled runs do not see the keys of your terminal, and AI Center does not write them to disk.
+- **Agents with tools** can edit files and run commands in `cwd` with nobody watching. Point it at a separate checkout when in doubt.
+- Results: `runs/schedules/<id>/`, with `history.jsonl` and one folder per run.
+
+## Resuming a run
+
+A run launched by the CLI or a schedule that stops at a human review keeps the exact point in `run.json` (`state`, `pending`, `settings`). `pending.json` marks the folder as waiting.
+
+```bash
+node cli/aic.mjs resume                                   # what is waiting
+node cli/aic.mjs resume runs/<folder>                     # answer in the terminal
+node cli/aic.mjs resume runs/<folder> --approve           # also --changes "…", --option "…", --discard
+```
+
+- The steps before the review are not repeated, and the run keeps its inputs, engine, model and working folder. Flags such as `--model` replace the saved ones.
+- One answer is for one review: the next one stops the run again.
+- Agents, prompts and skills are read again, so their latest version is used. If the steps or connections of the workflow changed, the run is refused.
+- A run that fails in a step can be retried from that step with `aic resume <folder>`. The step starts again from the beginning, so check the working folder for half-made changes.
+- Runs started in the app wait in the page and are not saved until they end: closing the tab still loses them.
+
 ## Other files
 
-- `ai-center.json`: workspace configuration (`workspace`, `description`, `defaultTargets`, `areas` (shared list of Tribes/Areas suggested in the editor), `organization`, `websiteUrl`, `privacyUrl`, `termsUrl`, `accentColor`).
+- `ai-center.json`: workspace configuration (`workspace`, `description`, `defaultTargets`, `areas` (shared list of Tribes/Areas suggested in the editor), `models` (models offered per engine, e.g. `{ "copilot": ["…"], "claude": ["opus", "sonnet"] }`), `organization`, `websiteUrl`, `privacyUrl`, `termsUrl`, `accentColor`).
 - `library.bundle.js`: generated snapshot (do not edit). Regenerate with `node cli/aic.mjs bundle`.
+- `runs/<date>-eval-<skill>/` and `runs/<date>-improve-<skill>/`: `result.json` and `REPORT.md`.
 - `runs/<date>-<workflow>/`: `run.json`, `REPORT.md` and one file per step.

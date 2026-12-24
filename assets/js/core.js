@@ -252,11 +252,11 @@
     prompt: [...HEAD,
       F('mode', 'Copilot mode', 'select', { options: PROMPT_MODES, help: 'Chat mode used when the prompt file runs in Copilot.' }),
       F('agent', 'Linked agent', 'ref', { ref: 'agent', help: 'Optional. The prompt runs with this agent (custom agent in Copilot).' }),
-      F('model', 'Preferred model', 'text', { placeholder: 'e.g. Claude Sonnet 5.5, GPT-5…' }),
+      F('model', 'Preferred model', 'model', { help: 'Used when the engine of the run offers it; otherwise the step runs with the model chosen for the run.' }),
       F('tools', 'Tools (Copilot)', 'tags', { suggest: COPILOT_TOOLS }),
       ...TAIL],
     agent: [...HEAD,
-      F('model', 'Preferred model', 'text', { placeholder: 'e.g. Claude Opus 5.5' }),
+      F('model', 'Preferred model', 'model', { help: 'Used when the engine of the run offers it; otherwise the step runs with the model chosen for the run.' }),
       F('tools', 'Tools (Copilot)', 'tags', { suggest: COPILOT_TOOLS }),
       F('skills', 'Skills', 'refs', { ref: 'skill' }),
       F('knowledge', 'Knowledge', 'refs', { ref: 'knowledge' }),
@@ -660,7 +660,8 @@
   const isExecutable = (p, c) => !isBinary(c) && (/^#!/.test(String(c)) || /\.(sh|bash|zsh|command)$/i.test(p));
   /** Resource files of a skill, placed under `base` (e.g. ".github/skills/<id>/"). */
   function skillResources(s, base) {
-    return Object.keys(s._files || {}).sort().map((r) => ({ path: base + r, content: s._files[r] }));
+    // evals/ holds the test cases of the skill: useful here, noise for the AIs that receive the export
+    return Object.keys(s._files || {}).filter((r) => !r.startsWith('evals/')).sort().map((r) => ({ path: base + r, content: s._files[r] }));
   }
 
   /* ------------------------------------------------------------------ *
@@ -1265,6 +1266,8 @@
     }
     if (node.type === 'end') usr.push(section('Wrap-up', 'Consolidate a final summary of the workflow: deliverables, decisions made, risks and next steps.'));
 
+    const modelPrefs = [['step', node.model], ['prompt', r.prompt && r.prompt.model], ['agent', r.agent && r.agent.model]]
+      .filter((x) => String(x[1] || '').trim()).map(([source, value]) => ({ source, value: String(value).trim() }));
     const system = sys.filter(Boolean).join('\n\n');
     const user = usr.filter(Boolean).join('\n\n');
     return {
@@ -1273,7 +1276,8 @@
       agent: r.agent ? r.agent.id : null,
       prompt: r.prompt ? r.prompt.id : null,
       skills: r.skills.map((s) => s.id), knowledge: r.knowledge.map((k) => k.id), mcp: r.mcp.map((m) => m.id),
-      model: (r.agent && r.agent.model) || (r.prompt && r.prompt.model) || '',
+      model: modelPrefs.length ? modelPrefs[0].value : '',
+      modelPrefs,
       files: outFiles,
       attachments,
       // Workflow guardrails always apply; step hooks add to them (a step can never switch a guardrail off)
@@ -1286,6 +1290,69 @@
     const fake = { id: 'agent', name: agent.name, nodes: [{ id: 'x', type: 'step', agent: agent.id }], edges: [] };
     return composeStep(lib, fake, fake.nodes[0], {}).system;
   }
+
+  /* ------------------------------------------------------------------ *
+   * AI models: lists per engine and the model each step runs with
+   * ------------------------------------------------------------------ */
+  /** Starting lists; the workspace can replace any of them in ai-center.json → models. Copilot and Azure depend on each account. */
+  const DEFAULT_MODELS = {
+    claude: ['fable', 'opus', 'sonnet', 'haiku'],
+    anthropic: ['claude-fable-5-2', 'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5'],
+    codex: ['gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.5'],
+    copilot: [], openai: [], azure: []
+  };
+  const CLAUDE_ALIAS_RE = /^(default|best|fable|opus|sonnet|haiku|opusplan)(\[1m\])?$/i;
+  /** Copilot does not know the Claude Code aliases (opus, sonnet…): leave the model out of its files. */
+  const copilotModel = (m) => CLAUDE_ALIAS_RE.test(String(m || '').trim()) ? undefined : m;
+  /** «claude-cli» and «claude-code» are the same engine: claude. */
+  const engineKey = (provider) => String(provider || '').replace(/-(cli|code)$/, '');
+  function modelList(lib, provider) {
+    const key = engineKey(provider);
+    const own = arr((((lib && lib.config) || {}).models || {})[key]).filter(Boolean);
+    return own.length ? own : (DEFAULT_MODELS[key] || []).slice();
+  }
+  /** Model id of `value` for an engine, or '' when the engine cannot run it. exact: the value was picked for this step (not a preference written as a display name). */
+  function modelFor(value, engine, known, exact) {
+    const v = String(value || '').trim();
+    if (!v) return '';
+    const flat = (x) => String(x).toLowerCase().replace(/[^a-z0-9]+/g, '');
+    const hit = known.find((k) => k === v) || known.find((k) => flat(k) === flat(v));
+    if (hit) return hit;
+    const alias = CLAUDE_ALIAS_RE.test(v);
+    if (engine === 'claude' || engine === 'anthropic') {
+      if (alias) return engine === 'claude' ? v.toLowerCase() : '';
+      if (/^claude-\S+$/i.test(v)) return v;
+      const m = v.match(/^(?:claude\s+)?(fable|opus|sonnet|haiku)(?:\s+(\d+(?:\.\d+)?))?$/i);
+      if (!m) return '';
+      if (m[2]) return `claude-${m[1].toLowerCase()}-${m[2].replace('.', '-')}`;
+      return engine === 'claude' ? m[1].toLowerCase() : '';
+    }
+    // Other engines have no safe rule from display name to id: only the list above or an exact id picked for the step
+    if (!exact || alias || /\s/.test(v)) return '';
+    if ((engine === 'codex' || engine === 'openai') && /^claude-/i.test(v)) return '';
+    return v;
+  }
+  /**
+   * Model a step runs with: step > prompt > agent > general model of the run. Preferences the engine cannot run are skipped.
+   * prefs: composeStep().modelPrefs · opts: { general, known: ids of this engine, force: ignore the preferences }
+   */
+  function resolveModel(prefs, provider, opts) {
+    const o = opts || {};
+    const skipped = [];
+    if (!o.force) {
+      for (const p of prefs || []) {
+        // «GPT-5 / Claude Sonnet 5.5» lists alternatives
+        for (const alt of String(p.value).split(/\s+\/\s+/)) {
+          const model = modelFor(alt, engineKey(provider), arr(o.known), p.source === 'step');
+          if (model) return { model, source: p.source, skipped };
+        }
+        skipped.push(p);
+      }
+    }
+    return { model: o.general || '', source: 'general', skipped };
+  }
+  /** Log line for preferences that were skipped ('' when there are none). */
+  const skippedModelsText = (r) => r.skipped.length ? `model ${r.skipped.map((p) => `«${p.value}» (${p.source})`).join(', ')} not available in this engine; using ${r.model || 'its default model'}` : '';
 
   /* ------------------------------------------------------------------ *
    * E2E execution engine (shared by the browser and the CLI)
@@ -1324,14 +1391,33 @@
   const CHECK_OUTPUT_MAX = 12000;
   /** Outputs of a Check node that run when it fails (anything else runs when it passes). */
   const isCheckFail = (label) => /fail|\bko\b|error|broken|^no$|\bfix|retry|back|reject|changes?/i.test(String(label || '').trim());
-  async function runWorkflow(lib, wf, inputs, hooks) {
+  /** Thrown by the human/choose hooks when nobody can answer: the run stops as «pending-review» instead of going on. */
+  const pendingReviewError = (message) => Object.assign(new Error(message), { name: 'PendingReviewError' });
+  /** What must not change between stopping and resuming: which nodes exist and how they connect (texts may change). */
+  const workflowShape = (wf) => JSON.stringify([
+    (wf.nodes || []).filter((n) => n.type !== 'note').map((n) => [n.id, n.type]).sort(),
+    (wf.edges || []).map((e) => [e.from, e.to, e.label || '']).sort()
+  ]);
+  /** Why a saved run cannot continue with this workflow; empty when it can. */
+  function resumeProblem(wf, run) {
+    if (!run || run.format !== 'ai-center-run') return 'This is not a saved run.';
+    if (run.status !== 'pending-review' && run.status !== 'error') return `Only runs waiting for a review or stopped by an error can be resumed (this one is «${run.status}»).`;
+    if (!run.state) return 'This run did not save where it stopped, so it cannot be resumed. Run the workflow again.';
+    if (!wf || wf.id !== run.workflow) return `Workflow not found: ${run.workflow}`;
+    if (run.state.shape !== workflowShape(wf)) return 'The steps or connections of the workflow changed after this run stopped, so it cannot be resumed. Run the workflow again.';
+    return '';
+  }
+  /** saved: a run stopped at a review or an error. It continues from that step; the steps before it are not repeated. */
+  async function runWorkflow(lib, wf, inputs, hooks, saved) {
     hooks = hooks || {};
-    const run = {
+    if (saved) { const why = resumeProblem(wf, saved); if (why) throw new Error(why); }
+    const run = saved ? clone(saved) : {
       format: 'ai-center-run', id: new Date().toISOString().replace(/[:.]/g, '-') + '-' + wf.id,
       workflow: wf.id, workflowName: wf.name, startedAt: new Date().toISOString(),
       inputs: inputs || {}, status: 'running', steps: [], results: {}, feedback: {}, final: '', log: []
     };
-    const t0 = Date.now();
+    // Time spent waiting for the person does not count as run time
+    const t0 = Date.now() - (saved ? saved.durationMs || 0 : 0);
     const emit = (t, d) => { try { hooks.onEvent && hooks.onEvent(t, d, run); } catch (e) { /* ignore */ } if (t === 'warn') log('warn', d.message); };
     /** Timed activity log of the run: { t: ISO time, ms: since start, kind, text, step: index in run.steps }. */
     const log = (kind, text, stepIdx) => {
@@ -1348,6 +1434,17 @@
     const nodes = Object.fromEntries((wf.nodes || []).map((n) => [n.id, n]));
     const queue = startNodes(wf).map((n) => n.id);
     const visits = {}; const done = new Set();
+    let answered = null; // a condition that stopped with an unclear answer keeps it: the AI is not asked twice
+    if (saved) {
+      const st = run.state;
+      queue.splice(0, queue.length, ...st.queue); Object.assign(visits, st.visits); st.done.forEach((x) => done.add(x));
+      const stopped = run.steps.pop();
+      if (run.status === 'pending-review' && stopped.type === 'condition') answered = stopped;
+      run.status = 'running'; run.resumed = (run.resumed || 0) + 1;
+      ['state', 'pending', 'error', 'finishedAt'].forEach((k) => delete run[k]);
+    }
+    /** Saves the exact point where the run stopped, with the current node first in the queue. */
+    const keepState = (id) => { run.state = { queue: [id, ...queue], visits: Object.assign({}, visits, { [id]: visits[id] - 1 }), done: Array.from(done), shape: workflowShape(wf) }; };
     /** Reads the step's context files through the host (hooks.readFiles). Without a reader, agents are told to read them. */
     const loadContext = async (node, step) => {
       const pats = contextPatterns(node, buildContext(wf, node, run));
@@ -1360,7 +1457,7 @@
     };
     const maxVisits = hooks.maxVisits || 5;
     let guard = 0;
-    log('run', `▶ Run started · ${wf.name}`, -1);
+    log('run', `▶ Run ${saved ? 'resumed' : 'started'} · ${wf.name}`, -1);
     emit('run:start', run);
     while (queue.length) {
       if (hooks.signal && hooks.signal.aborted) { run.status = 'cancelled'; break; }
@@ -1375,7 +1472,12 @@
       const node = nodes[id];
       if (!node || node.type === 'note') continue;
       visits[id] = (visits[id] || 0) + 1;
-      if (visits[id] > maxVisits) { emit('warn', { message: `«${node.title || id}» exceeded ${maxVisits} iterations; skipped.` }); continue; }
+      if (visits[id] > maxVisits) {
+        run.status = 'error';
+        run.error = `«${node.title || id}» did not get through after ${maxVisits} iterations: the loop was stopped before reaching the end.`;
+        emit('warn', { message: run.error });
+        break;
+      }
       const step = { nodeId: id, type: node.type, title: node.title || nodeLabel(lib, node), attempt: visits[id], status: 'running', startedAt: new Date().toISOString() };
       run.steps.push(step);
       log('step', `▶ ${step.title}${step.attempt > 1 ? ' (attempt ' + step.attempt + ')' : ''}`);
@@ -1402,9 +1504,11 @@
           }
         } else if (node.type === 'condition') {
           const options = out[id].map((e) => e.label || (nodes[e.to] && nodes[e.to].title) || e.to);
-          const composed = composeStep(lib, wf, node, run, { options, contextFiles: await loadContext(node, step) });
+          const prev = answered; answered = null;
+          const composed = prev ? prev.prompt : composeStep(lib, wf, node, run, { options, contextFiles: await loadContext(node, step) });
           step.prompt = composed;
-          const answer = hooks.llm ? await hooks.llm(composed, { node, step, run, kind: 'condition', options, log: stepLog }) : '';
+          if (prev && prev.model) step.model = prev.model;
+          const answer = prev ? prev.output : hooks.llm ? await hooks.llm(composed, { node, step, run, kind: 'condition', options, log: stepLog }) : '';
           step.output = answer;
           let chosen = matchOption(answer, out[id], nodes);
           if (!chosen && hooks.choose && out[id].length > 1) chosen = await hooks.choose({ node, edges: out[id], answer, options });
@@ -1452,6 +1556,16 @@
         }
         step.status = 'done';
       } catch (e) {
+        keepState(id);
+        if (e && e.name === 'PendingReviewError') {
+          run.pending = { nodeId: id, kind: node.type === 'condition' ? 'choose' : 'human', title: step.title, instructions: node.instructions || '', owner: node.owner || '', since: new Date().toISOString() };
+          if (node.type === 'condition') run.pending.options = out[id].map((x) => x.label || (nodes[x.to] && nodes[x.to].title) || x.to);
+          step.status = 'pending'; run.status = 'pending-review'; run.error = e.message;
+          finishStep(step);
+          log('human', `⏸ ${step.title} · waiting for a person: ${e.message}`);
+          emit('step:pending', step);
+          break;
+        }
         step.status = 'error'; step.error = e && e.message ? e.message : String(e);
         run.status = (e && e.name === 'AbortError') ? 'cancelled' : 'error';
         run.error = step.error;
@@ -1478,7 +1592,7 @@
     }
     if (run.status === 'running') run.status = 'completed';
     run.finishedAt = new Date().toISOString();
-    run.durationMs = Date.parse(run.finishedAt) - Date.parse(run.startedAt);
+    run.durationMs = Date.now() - t0;
     log('run', `■ Run ${run.status} · ${fmtDuration(run.durationMs)}`, -1);
     emit('run:done', run);
     return run;
@@ -1502,7 +1616,7 @@
     lines.push('## Steps', '');
     run.steps.forEach((s, i) => {
       lines.push(`### ${i + 1}. ${s.title}${s.attempt > 1 ? ` (attempt ${s.attempt})` : ''}`, '');
-      lines.push(`_${(NODE_TYPES[s.type] || {}).label || s.type} · ${s.status}${s.decision ? ' · decision: ' + s.decision : ''}_`, '');
+      lines.push(`_${(NODE_TYPES[s.type] || {}).label || s.type} · ${s.status}${s.model ? ' · model ' + s.model : ''}${s.decision ? ' · decision: ' + s.decision : ''}_`, '');
       const out = String(s.output || '').trim();
       if (s.notes && !out.includes(String(s.notes).trim())) lines.push(`> ${s.notes}`, '');
       if (s.type === 'end') {
@@ -2046,13 +2160,13 @@
     by('instruction').filter((i) => !i.global).forEach((i) => add(`.github/instructions/${i.id}.instructions.md`, fmFile({ description: i.description, applyTo: i.applyTo || '**' }, i.body)));
     by('prompt').forEach((p) => {
       const agent = p.agent && L.get('agent', p.agent) ? p.agent : (p.mode || undefined);
-      add(P.prompt(p.id), fmFile({ description: p.description, agent, model: p.model, tools: p.tools }, convertVars(p.body, 'copilot')));
+      add(P.prompt(p.id), fmFile({ description: p.description, agent, model: copilotModel(p.model), tools: p.tools }, convertVars(p.body, 'copilot')));
     });
     ag.forEach((a) => {
       const path = P.agent(a.id);
       const tools = uniq([...agentToolsFor(a.tools), ...a.mcp.filter((m) => L.get('mcp', m)).map((m) => `${m}/*`)]);
       const handoffs = a.handoffs.map((h) => L.get('agent', h)).filter(Boolean).map((h) => ({ label: `Continue with ${h.name}`, agent: h.id, prompt: `Continue from the previous work in your role as ${h.name}.`, send: false }));
-      add(path, fmFile({ name: a.name, description: a.description, tools, model: a.model, handoffs }, agentBodyFor(lib, a, 'copilot', path)));
+      add(path, fmFile({ name: a.name, description: a.description, tools, model: copilotModel(a.model), handoffs }, agentBodyFor(lib, a, 'copilot', path)));
     });
     by('skill').forEach((s) => {
       add(P.skill(s.id), fmFile({ name: s.id, description: s.description, license: s.license, 'allowed-tools': s.allowedTools }, s.body));
@@ -2267,13 +2381,14 @@
     VERSION, TYPES, TYPE_ORDER, AUDIENCES, TARGETS, STATUS, PROMPT_MODES, KNOWLEDGE_KINDS, COPILOT_TOOLS, M365_CAPS, MCP_TRANSPORTS,
     HOOK_EVENTS, hookEvent, hookTargets, guardrailHooks, workflowHooks, cursorHookEvent, claudeHooks, copilotHooks, cursorHooks, HOOK_SCRIPT, BEST_PRACTICES, bestPractices, SECRET_RE,
     NODE_TYPES, isCheckFail, CHECK_TIMEOUT, FIELDS, BODY_LABEL, DEFAULT_CONFIG, EXPORTERS,
+    DEFAULT_MODELS, engineKey, modelList, resolveModel, skippedModelsText, pendingReviewError,
     slugify, uniq, arr, today, clone, norm, uid, isEmpty, stableUuid, ownerValues,
     parseYaml, toYaml, parseFrontmatter, stringifyFrontmatter,
     pathFor, classifyPath, itemFromFile, itemToFile, normalizeItem, newItem,
     libraryFromFiles, libraryToFiles, serializeBundle, parseBundle, sortItems, indexLib, usagesOf,
     extractVars, render, convertVars,
     parseLooseJson, wfMaps, startNodes, backEdges, linearize, autoLayout, reachable, isReject, nodeLabel,
-    resolveNode, composeStep, composeAgent, runWorkflow, runReport, runFiles, runLogText, fmtDuration, fmtOffset,
+    resolveNode, composeStep, composeAgent, runWorkflow, resumeProblem, runReport, runFiles, runLogText, fmtDuration, fmtOffset,
     safeRelPath, nodeFiles, extractFiles,
     RESOURCE_MAX_BYTES, isBinary, b64ToBytes, bytesToB64, contentFromBytes, contentToData, contentSize, isExecutable, skillResources,
     FILE_LIMITS, IGNORED_DIRS, isTextFile, ATTACH_LIMITS, mimeOf, isVisionImage, fmtBytes, attachment, limitAttachments, anthropicContent, openaiContent, isIgnoredPath, globToRegex, safePattern, matchPaths, limitFiles, formatFiles, fileValue, isFileValue, inputText, referencedNames, contextPatterns,

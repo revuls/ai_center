@@ -178,6 +178,7 @@
       if (n.type === 'condition' && n.question) chips.push(h('span', { class: 'chip', title: n.question }, '❓ ' + n.question.slice(0, 40)));
       if (n.type === 'human') chips.push(h('span', { class: 'chip' }, '⏸ awaits approval'));
       if (n.type === 'check') chips.push(n.command ? h('span', { class: 'chip mono', title: n.command }, '$ ' + n.command.split('\n')[0].slice(0, 40)) : h('span', { class: 'chip', style: { borderStyle: 'dashed' } }, 'Set the command to run'));
+      if (n.model) chips.push(h('span', { class: 'chip mono', title: 'Model' }, '🧠 ' + n.model));
       if (n.outputKey) chips.push(h('span', { class: 'chip accent mono', title: 'Output name' }, '→ {{' + n.outputKey + '}}'));
       if (C.arr(n.contextFiles).length) chips.push(h('span', { class: 'chip mono', title: 'Context files:\n' + C.arr(n.contextFiles).join('\n') }, '📂 ' + (C.arr(n.contextFiles).length === 1 ? C.arr(n.contextFiles)[0] : C.arr(n.contextFiles).length + ' paths')));
       if (C.arr(n.files).length) chips.push(h('span', { class: 'chip mono', title: C.arr(n.files).join('\n') }, '📄 ' + (C.arr(n.files).length === 1 ? C.arr(n.files)[0] : C.arr(n.files).length + ' files')));
@@ -527,6 +528,11 @@
       const add = h('button', { class: 'btn sm', disabled: !avail.length, onclick: () => menu(add, avail.map((it) => ({ icon: it.icon || C.TYPES[type].icon, label: it.name, desc: it.description.slice(0, 70), onClick: () => { commit(); n[key] = [...vals, it.id]; refreshNode(); inspector(); } }))) }, icon('plus', 13), h('span', null, 'Add'));
       return h('div', null, box, h('div', { style: { marginTop: '6px' } }, add));
     }
+    function modelField(n, r) {
+      const inherited = (r.prompt && r.prompt.model) || (r.agent && r.agent.model) || '';
+      return fld('🧠 Model', V.preferredModel(n.model, (v) => { commit(); n.model = v || undefined; refreshNode(); }, inherited ? `Inherited: ${inherited}` : 'Model of the run'),
+        'Wins over the model of the prompt, the agent and the run. If the engine cannot run it, the next one in that order is used.');
+    }
     function inspector() {
       inspectorEl.innerHTML = '';
       if (!sel) return inspectWorkflow();
@@ -564,6 +570,7 @@
         E.append(fld('🎁 Expected deliverable', txt(n, 'deliverable', { placeholder: 'e.g. User story in Gherkin format', live: false })));
         E.append(contextField(n));
         E.append(filesField(n));
+        E.append(modelField(n, r));
         E.append(fld('🧩 Skills', listAttach(n, 'skill')));
         E.append(fld('📚 Knowledge', listAttach(n, 'knowledge')));
         E.append(fld('🔌 MCP tools', listAttach(n, 'mcp')));
@@ -582,7 +589,8 @@
       }
       if (n.type === 'condition') {
         E.append(fld('❓ Decision criterion', txt(n, 'question', { area: true, rows: 3, placeholder: 'Does the story meet INVEST?' })));
-        E.append(fld('🤖 Deciding agent (optional)', refSelect('agent', n.agent, (v) => { commit(); n.agent = v || undefined; refreshNode(); })));
+        E.append(fld('🤖 Deciding agent (optional)', refSelect('agent', n.agent, (v) => { commit(); n.agent = v || undefined; refreshNode(); inspector(); })));
+        E.append(modelField(n, C.resolveNode(S.lib, n)));
         E.append(contextField(n));
         const outs = wf.edges.filter((e) => e.from === n.id);
         E.append(h('div', { class: 'field' }, h('div', { class: 'lbl' }, 'Options (outputs)'),
@@ -607,7 +615,8 @@
         E.append(fld('Final deliverable', txt(n, 'deliverable', { placeholder: 'e.g. PR ready for review' })));
         E.append(contextField(n));
         E.append(filesField(n));
-        E.append(fld('🤖 Closing agent (optional)', refSelect('agent', n.agent, (v) => { commit(); n.agent = v || undefined; refreshNode(); })));
+        E.append(fld('🤖 Closing agent (optional)', refSelect('agent', n.agent, (v) => { commit(); n.agent = v || undefined; refreshNode(); inspector(); })));
+        E.append(modelField(n, C.resolveNode(S.lib, n)));
       }
       E.append(h('div', { class: 'row', style: { marginTop: '16px', borderTop: '1px solid var(--border)', paddingTop: '12px' } },
         n.type !== 'start' ? btn('Duplicate', duplicateSel, { cls: 'sm', icon: 'dup' }) : null,

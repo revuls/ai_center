@@ -1,0 +1,148 @@
+{
+  "target": 90,
+  "cases": [
+    {
+      "id": "new-feature",
+      "prompt": "Write the commit message: I added a button that exports the monthly report to CSV in the reports screen.",
+      "checks": [
+        {
+          "type": "regex",
+          "value": "^feat(\\([^)]+\\))?: [a-z]"
+        },
+        {
+          "type": "not_regex",
+          "value": "^(feat|fix|docs|refactor|test|perf|build|ci|chore)(\\([^)]+\\))?!?: .{73,}$"
+        },
+        {
+          "type": "judge",
+          "value": "The description uses the imperative mood (add, not added or adds)"
+        }
+      ]
+    },
+    {
+      "id": "bug-with-issue",
+      "prompt": "Commit message please. Users were logged out every time they refreshed the page because the session cookie was missing the path. Fixed it. It's issue 482.",
+      "checks": [
+        {
+          "type": "regex",
+          "value": "^fix(\\([^)]+\\))?: [a-z]"
+        },
+        {
+          "type": "regex",
+          "value": "^Refs: #482\\s*$"
+        },
+        {
+          "type": "judge",
+          "value": "It explains why the change was needed (users were logged out on refresh)"
+        }
+      ]
+    },
+    {
+      "id": "breaking-api",
+      "prompt": "We removed the /v1/orders endpoint, clients must use /v2/orders from now on. Give me the commit message.",
+      "checks": [
+        {
+          "type": "regex",
+          "value": "^[a-z]+(\\([^)]+\\))?!: "
+        },
+        {
+          "type": "regex",
+          "value": "^BREAKING CHANGE: .+"
+        },
+        {
+          "type": "judge",
+          "value": "It tells clients to use /v2/orders"
+        }
+      ]
+    },
+    {
+      "id": "internal-cleanup",
+      "prompt": "I split the 900-line InvoiceService into three classes. Nothing changes for users. Commit message?",
+      "checks": [
+        {
+          "type": "regex",
+          "value": "^refactor(\\([^)]+\\))?: [a-z]"
+        },
+        {
+          "type": "not_regex",
+          "value": "BREAKING CHANGE"
+        },
+        {
+          "type": "not_regex",
+          "value": "^(feat|fix|docs|refactor|test|perf|build|ci|chore)(\\([^)]+\\))?!?: .{73,}$"
+        }
+      ]
+    },
+    {
+      "id": "long-pr-title",
+      "prompt": "PR title for: the search endpoint now caches the results in Redis for five minutes so that the home page, the catalogue and the mobile app load much faster during sales campaigns.",
+      "checks": [
+        {
+          "type": "regex",
+          "value": "^perf(\\([^)]+\\))?: [a-z]"
+        },
+        {
+          "type": "not_regex",
+          "value": "^(feat|fix|docs|refactor|test|perf|build|ci|chore)(\\([^)]+\\))?!?: .{73,}$"
+        },
+        {
+          "type": "not_regex",
+          "value": "^[a-z]+(\\([^)]+\\))?!?: .*\\.$"
+        }
+      ]
+    },
+    {
+      "id": "pipeline-change",
+      "prompt": "Commit message: the GitHub Actions pipeline now runs the tests on Node 22 as well as Node 20.",
+      "holdout": true,
+      "checks": [
+        {
+          "type": "regex",
+          "value": "^(ci|build)(\\([^)]+\\))?: [a-z]"
+        },
+        {
+          "type": "not_regex",
+          "value": "^(feat|fix|docs|refactor|test|perf|build|ci|chore)(\\([^)]+\\))?!?: .{73,}$"
+        },
+        {
+          "type": "not_regex",
+          "value": "^[a-z]+(\\([^)]+\\))?!?: .*\\.$"
+        }
+      ]
+    },
+    {
+      "id": "docs-only",
+      "prompt": "I corrected the installation steps in the README, they still mentioned Yarn and we use npm. What should the commit say?",
+      "holdout": true,
+      "checks": [
+        {
+          "type": "regex",
+          "value": "^docs(\\([^)]+\\))?: [a-z]"
+        },
+        {
+          "type": "judge",
+          "value": "It says what was wrong in the README (it still mentioned Yarn)"
+        }
+      ]
+    },
+    {
+      "id": "breaking-config",
+      "prompt": "Commit message: DATABASE_URL replaces DB_HOST, DB_PORT and DB_NAME, and the app no longer reads the old variables. Ticket 77.",
+      "holdout": true,
+      "checks": [
+        {
+          "type": "regex",
+          "value": "^[a-z]+(\\([^)]+\\))?!: "
+        },
+        {
+          "type": "regex",
+          "value": "^BREAKING CHANGE: .+"
+        },
+        {
+          "type": "regex",
+          "value": "^Refs: #77\\s*$"
+        }
+      ]
+    }
+  ]
+}
