@@ -688,7 +688,8 @@
     const files = [{ path: 'ai-center.json', content: JSON.stringify(lib.config || DEFAULT_CONFIG, null, 2) + '\n' }];
     sortItems(lib.items).forEach((it) => {
       files.push(itemToFile(it));
-      if (it.type === 'skill' && it._files) Object.keys(it._files).forEach((rel) => files.push({ path: `skills/${it.id}/${rel}`, content: it._files[rel] }));
+      // Sorted: the disk order depends on the system, and the bundle must be the same in the app, the CLI and CI
+      if (it.type === 'skill' && it._files) Object.keys(it._files).sort().forEach((rel) => files.push({ path: `skills/${it.id}/${rel}`, content: it._files[rel] }));
     });
     return files;
   }

@@ -49,8 +49,7 @@ const die = (msg) => { console.error(c.r('✖ ' + msg)); process.exit(1); };
 function readTree(dir, prefix = '') {
   const out = [];
   if (!fs.existsSync(dir)) return out;
-  // Sorted: the disk order depends on the system, and the bundle must be the same on macOS and in CI
-  for (const name of fs.readdirSync(dir).sort()) {
+  for (const name of fs.readdirSync(dir)) {
     if (name === '.DS_Store' || name === '.git' || name === 'node_modules' || (!prefix && name === 'library.bundle.js')) continue;
     if (name.startsWith('.') && !/^skills\/[^/]+\//.test(prefix)) continue;
     const full = path.join(dir, name);
