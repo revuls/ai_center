@@ -1,0 +1,139 @@
+{
+  "target": 90,
+  "cases": [
+    {
+      "id": "teams-transcript-checkout-launch",
+      "prompt": "Here's the transcript from this morning's Teams call, can you turn it into something I can send round to the team?\n\n[09:02] Marta Gil: Okay, we're all here except Tom. Topic is the checkout redesign launch.\n[09:03] Raúl: Design is finished. The only open question is whether we go live on 15 January or wait for the February release.\n[09:05] Marta Gil: Let's go with 15 January, we need it live before the sales campaign starts.\n[09:06] Priya: Then I'll have the A/B test configured by 8 January.\n[09:08] Raúl: I'll send the final mockups to development tomorrow, 27 December.\n[09:10] Marta Gil: One more thing, legal hasn't signed off on the new terms text. If that doesn't come through by 10 January we can't launch.\n[09:11] Priya: Who's chasing legal?\n[09:12] Marta Gil: I'll take it, I'll write to them this week.\n[09:13] Raúl: And we still don't know if the payment provider supports the new flow. Tom was going to check that.",
+      "checks": [
+        {
+          "type": "regex",
+          "value": "\\|\\s*Owner\\s*\\|\\s*Date\\s*\\|"
+        },
+        {
+          "type": "judge",
+          "value": "The decision to launch on 15 January is listed with its reason (ahead of the sales campaign)"
+        },
+        {
+          "type": "judge",
+          "value": "The opening summary is three lines or fewer"
+        },
+        {
+          "type": "judge",
+          "value": "The missing legal sign-off is flagged as a risk or blocker, and the payment provider compatibility as an open question"
+        }
+      ]
+    },
+    {
+      "id": "ops-sync-missing-deadline",
+      "prompt": "Scribbled notes from the weekly ops sync, can you make them presentable?\n\n- churn up 2% in November, cause unclear\n- agreed to keep the current CRM, migrating now is too expensive\n- Luis: pull the churn breakdown by plan, no deadline set\n- Nadia will contact the top 5 at-risk accounts before 9 January\n- open: do we need a dedicated CS hire? to be discussed with finance\n- support queue backlog is 300 tickets, Omar says he needs another person",
+      "checks": [
+        {
+          "type": "contains",
+          "value": "pending"
+        },
+        {
+          "type": "judge",
+          "value": "Luis's churn breakdown appears as an action with no date assigned to it, rather than a guessed or inferred deadline"
+        },
+        {
+          "type": "judge",
+          "value": "The decision to keep the current CRM is recorded together with the cost reason"
+        },
+        {
+          "type": "judge",
+          "value": "The CS hire question is listed as an open question"
+        }
+      ]
+    },
+    {
+      "id": "api-deprecation-unowned-task",
+      "prompt": "Can you tidy this up into a summary for the team channel?\n\nAttendees: me (Ana, head of product), Bruno (backend), Carla (QA).\n- We decided to delay the API v2 deprecation to March so partners have time to migrate.\n- The migration guide on the docs site still says January, that needs to be updated before we announce anything.\n- Bruno will post the deprecation notice in the partner Slack on 12 January.\n- Carla raised that we have no regression suite for the v1 endpoints, and without it she can't sign off on the March date.",
+      "holdout": true,
+      "checks": [
+        {
+          "type": "judge",
+          "value": "The migration guide update is listed as an action with no owner assigned (it is not attributed to Ana, Bruno, Carla or anyone else)"
+        },
+        {
+          "type": "contains",
+          "value": "pending"
+        },
+        {
+          "type": "judge",
+          "value": "The missing v1 regression suite is flagged as a risk or blocker for the March date"
+        },
+        {
+          "type": "regex",
+          "value": "\\|\\s*Owner\\s*\\|\\s*Date\\s*\\|"
+        }
+      ]
+    },
+    {
+      "id": "pricing-brainstorm-no-decisions",
+      "prompt": "We had a 45-minute brainstorm about the 2027 pricing model. Nothing got locked in, people just threw out ideas: usage-based tiers, a flat enterprise fee, or keeping seats but adding an overage charge. Jorge thinks usage-based will scare off the SMB segment. Lena wants to see what competitors charge before we go any further and said she'd have a comparison ready for the 15 January meeting. We also realised nobody actually knows what our per-customer infrastructure cost is. Can you write this up for the follow-up?",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "Makes clear that no decisions were taken, rather than presenting any of the floated pricing ideas as a decision"
+        },
+        {
+          "type": "judge",
+          "value": "Lena's competitor comparison is listed as an action with her as owner and 15 January as the date"
+        },
+        {
+          "type": "judge",
+          "value": "The unknown per-customer infrastructure cost is listed as an open question"
+        },
+        {
+          "type": "max_words",
+          "value": "300"
+        }
+      ]
+    },
+    {
+      "id": "client-call-voice-note",
+      "prompt": "Voice note I dictated right after a client call, please structure it: Called Acme at 4, spoke with their CTO Henrik and their PM Sofia. They confirmed they're renewing but they want the SSO feature live before the contract starts on 1 March. We agreed we'd scope it and come back with an estimate, I said I'd have the scope document to Henrik by 5 January. Sofia is going to send us their identity provider details, she didn't say when. The risk is our platform team is already full until February, so if SSO takes more than three weeks we miss 1 March. Also unclear whether they need SCIM provisioning too, Sofia is checking internally.",
+      "holdout": true,
+      "checks": [
+        {
+          "type": "regex",
+          "value": "\\|\\s*Owner\\s*\\|\\s*Date\\s*\\|"
+        },
+        {
+          "type": "contains",
+          "value": "pending"
+        },
+        {
+          "type": "judge",
+          "value": "Sofia's action to send the identity provider details carries no invented date"
+        },
+        {
+          "type": "judge",
+          "value": "Platform team capacity until February is flagged as a risk to the 1 March date, and SCIM provisioning as an open question"
+        }
+      ]
+    },
+    {
+      "id": "infra-retro-relative-dates",
+      "prompt": "Quick one, notes from the infra retro. Participants: Kim, Dev, Sol.\n\"incident on the 18th caused by the expired cert, 40 min of downtime\"\n\"decision: all certs move to automated renewal, manual renewal is banned from now on\"\n\"Dev: set up cert-manager in staging, he said by the end of the week\"\n\"Kim: write the postmortem, due next Tuesday\"\n\"Sol asked whether the on-call rota actually covers weekends, no answer\"\n\"we are still single-region and nobody owns the DR plan\"\n\nMake it into a summary I can paste into the retro doc.",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "Dev's and Kim's deadlines are kept as stated ('end of the week', 'next Tuesday') and are not converted into specific calendar dates"
+        },
+        {
+          "type": "judge",
+          "value": "The decision to move to automated renewal is recorded with the expired-cert incident as the reason"
+        },
+        {
+          "type": "judge",
+          "value": "The unowned DR plan and single-region setup are raised as a risk, and the weekend on-call coverage as an open question, with no owner invented for either"
+        },
+        {
+          "type": "regex",
+          "value": "\\|\\s*Owner\\s*\\|\\s*Date\\s*\\|"
+        }
+      ]
+    }
+  ]
+}
