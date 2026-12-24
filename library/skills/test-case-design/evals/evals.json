@@ -1,0 +1,131 @@
+{
+  "target": 90,
+  "cases": [
+    {
+      "id": "signup-form-field-rules",
+      "prompt": "We're adding a signup form to our web app. Username must be 3–20 characters, alphanumeric plus underscore. Password must be 8–64 characters with at least one digit. Email has to be unique in the system. Can you put together the test cases for this?",
+      "checks": [
+        {
+          "type": "regex",
+          "value": "\\|\\s*[Ii][Dd]\\s*\\|"
+        },
+        {
+          "type": "judge",
+          "value": "Includes boundary cases just outside the limits (e.g. 2 and 21 characters for username, 7 and 65 for password) and an empty/blank input, not only valid values inside the range."
+        },
+        {
+          "type": "judge",
+          "value": "Each case carries a priority and indicates the test level (unit, integration, E2E) or that it is manual exploration."
+        },
+        {
+          "type": "judge",
+          "value": "Mentions at least one non-functional concern relevant to a signup form, such as security (e.g. OWASP, enumeration of existing emails) or accessibility of the form fields."
+        }
+      ]
+    },
+    {
+      "id": "age-range-coverage-signoff",
+      "prompt": "Quick sanity check before I close a ticket. Our booking form has an age field that only accepts 18 through 65. QA wrote tests for age 18, age 40 and age 65 and says coverage is done. Is that enough?",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "Says the coverage is incomplete instead of approving the sign-off."
+        },
+        {
+          "type": "contains",
+          "value": "17"
+        },
+        {
+          "type": "contains",
+          "value": "66"
+        },
+        {
+          "type": "judge",
+          "value": "Flags at least one empty/blank or non-numeric input case for the age field."
+        }
+      ]
+    },
+    {
+      "id": "discount-engine-rules",
+      "prompt": "Our pricing engine applies a discount from three flags: customer is a member (yes/no), cart total is over $100 (yes/no), and a promo code is applied (yes/no). Members get 10%, carts over $100 get 5%, a promo code gets 15%. Discounts never stack — the largest applicable one wins, capped at 15%. Write the tests for this.",
+      "holdout": true,
+      "checks": [
+        {
+          "type": "judge",
+          "value": "Covers all eight combinations of the three boolean flags rather than a sampled subset."
+        },
+        {
+          "type": "judge",
+          "value": "Includes a case proving discounts do not stack and that the largest applicable discount wins."
+        },
+        {
+          "type": "judge",
+          "value": "Presents the cases in a table that includes preconditions, steps and expected result."
+        },
+        {
+          "type": "contains",
+          "value": "Priority"
+        }
+      ]
+    },
+    {
+      "id": "order-lifecycle-transitions",
+      "prompt": "I'm writing the test plan for our order lifecycle: created → paid → shipped → delivered. Cancelling is allowed only before shipping, and refunds only after delivery. What test cases do you recommend?",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "Includes invalid transitions, such as cancelling an already-shipped order or refunding one that was never delivered, not only the happy path."
+        },
+        {
+          "type": "regex",
+          "value": "\\|\\s*[Ii][Dd]\\s*\\|"
+        },
+        {
+          "type": "judge",
+          "value": "Assigns a priority per case and says at which level it runs (unit, integration or E2E) or that it is explored manually."
+        }
+      ]
+    },
+    {
+      "id": "payment-provider-failures",
+      "prompt": "Checkout calls an external payment provider. The HTTP call has a 5 second timeout and we retry twice before giving up. What should we be testing here?",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "Covers timeout, provider unavailable or 5xx, and malformed/corrupt response as distinct cases."
+        },
+        {
+          "type": "judge",
+          "value": "Includes a case about retries causing duplicate charges or about idempotency."
+        },
+        {
+          "type": "judge",
+          "value": "Distinguishes which cases to automate at integration level from what to explore manually."
+        },
+        {
+          "type": "contains",
+          "value": "Priority"
+        }
+      ]
+    },
+    {
+      "id": "two-days-before-release",
+      "prompt": "We ended up with about 40 candidate test cases for the new checkout flow and only two days left before the release date. How do I decide what actually gets run?",
+      "holdout": true,
+      "checks": [
+        {
+          "type": "judge",
+          "value": "Recommends ranking the cases by risk understood as impact combined with likelihood."
+        },
+        {
+          "type": "judge",
+          "value": "Separates what should be automated (unit / integration / E2E) from what is better covered by manual exploration in the remaining time."
+        },
+        {
+          "type": "judge",
+          "value": "Does not simply advise running all 40 cases or cutting testing arbitrarily; gives a concrete selection method."
+        }
+      ]
+    }
+  ]
+}

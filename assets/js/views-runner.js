@@ -22,9 +22,9 @@
   const AGENTIC_NOTE = '\n\n---\nYou are working inside the current repository and can use your tools (read/edit files, run commands). When you finish this step, answer with the complete step deliverable in Markdown.';
   /** Agent CLIs run through the local bridge (node cli/aic.mjs serve) with the user's own subscription login. */
   const AGENT_ENGINES = {
-    'copilot-cli': { cli: 'copilot', name: 'Copilot CLI', install: 'npm install -g @github/copilot', login: 'copilot, then /login', modelHint: 'Default model of your Copilot plan' },
-    'claude-cli': { cli: 'claude', name: 'Claude Code', install: 'npm install -g @anthropic-ai/claude-code', login: 'claude, then /login with your Pro, Max or Ultra plan', modelHint: 'sonnet · opus · haiku (default: your plan\'s)' },
-    'codex-cli': { cli: 'codex', name: 'Codex CLI', install: 'npm install -g @openai/codex', login: 'codex login, then «Sign in with ChatGPT»', modelHint: 'Default model of your ChatGPT plan' }
+    'copilot-cli': { cli: 'copilot', name: 'Copilot CLI', install: 'npm install -g @github/copilot', login: 'copilot, then /login' },
+    'claude-cli': { cli: 'claude', name: 'Claude Code', install: 'npm install -g @anthropic-ai/claude-code', login: 'claude, then /login with your Pro, Max or Ultra plan' },
+    'codex-cli': { cli: 'codex', name: 'Codex CLI', install: 'npm install -g @openai/codex', login: 'codex login, then «Sign in with ChatGPT»' }
   };
   V.AGENT_ENGINES = AGENT_ENGINES;
   async function bridgeInfo() {
@@ -112,7 +112,7 @@
       const E = AGENT_ENGINES[p];
       const r = await fetch('/api/agent', {
         method: 'POST', signal, headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ cli: E.cli, title: composed.title, system: composed.system, prompt: composed.user + (cfg.allowAllTools ? AGENTIC_NOTE : ''), cwd: cfg.cwd || undefined, model: cfg.model || undefined, allowAllTools: !!cfg.allowAllTools, hooks: composed.hooks || [], attachments: wireAttachments(composed), stream: true })
+        body: JSON.stringify({ cli: E.cli, title: composed.title, system: composed.system, prompt: composed.user + (cfg.allowAllTools ? AGENTIC_NOTE : ''), cwd: cfg.cwd || undefined, model: cfg.model || undefined, allowAllTools: !!cfg.allowAllTools, isolated: !!cfg.isolated, hooks: composed.hooks || [], attachments: wireAttachments(composed), stream: true })
       }).catch((e) => { if (e.name === 'AbortError') throw e; throw new Error(E.name + ' bridge not reachable: start the app with `node cli/aic.mjs serve`'); });
       if (!r.ok || !String(r.headers.get('content-type') || '').includes('ndjson')) {
         const d = await r.json().catch(() => ({}));
@@ -162,6 +162,96 @@
     throw new Error('Unsupported provider: ' + p);
   }
   V.callLLM = callLLM;
+
+  /* ---------- Model picker ---------- */
+  const OTHER = '\u0000other';
+  /** Dropdown of models with an «Other…» entry for any id. groups: [{ label, models }] · opts: { empty, placeholder, onChange } */
+  function modelSelect(value, groups, opts) {
+    let current = value || '';
+    const box = h('div', { class: 'col', style: { gap: '6px', flex: '1' } });
+    const draw = (typing) => {
+      const listed = groups.some((g) => g.models.includes(current));
+      const own = current && !listed && !typing;
+      const sel = h('select', { onchange: (e) => {
+        if (e.target.value === OTHER) { draw(true); return; }
+        current = e.target.value; opts.onChange(current); draw();
+      } },
+      h('option', { value: '', selected: !current && !typing }, opts.empty || 'Default model'),
+      own ? h('option', { value: current, selected: true }, current) : null,
+      ...groups.filter((g) => g.models.length).map((g) => { const el = h('optgroup', null, ...g.models.map((m) => h('option', { value: m, selected: !typing && m === current }, m))); el.label = g.label; return el; }),
+      h('option', { value: OTHER, selected: !!typing }, 'Other…'));
+      box.innerHTML = '';
+      box.append(sel);
+      if (typing) {
+        const inp = h('input', { type: 'text', value: current, placeholder: opts.placeholder || 'Exact model id', oninput: (e) => { current = e.target.value.trim(); opts.onChange(current); } });
+        box.append(inp);
+        setTimeout(() => inp.focus(), 0);
+      }
+    };
+    draw();
+    return box;
+  }
+  V.modelSelect = modelSelect;
+  const ENGINE_LABELS = { claude: 'Claude Code', copilot: 'Copilot CLI', codex: 'Codex CLI', anthropic: 'Anthropic API', openai: 'OpenAI-compatible', azure: 'Azure OpenAI (deployments)' };
+  V.ENGINE_LABELS = ENGINE_LABELS;
+  const FETCHED = new Map(); // engine + URL → model ids read from the provider in this session
+  const fetchKey = (cfg) => cfg.provider + '|' + (cfg.provider === 'openai' ? String(cfg.baseUrl || '') : '');
+  const canList = (p) => p === 'anthropic' || p === 'openai';
+  async function fetchModels(cfg) {
+    const anthropic = cfg.provider === 'anthropic';
+    const url = anthropic ? 'https://api.anthropic.com/v1/models?limit=1000' : `${String(cfg.baseUrl || 'https://api.openai.com/v1').replace(/\/$/, '')}/models`;
+    const headers = anthropic ? { 'x-api-key': cfg.apiKey, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' } : cfg.apiKey ? { Authorization: 'Bearer ' + cfg.apiKey } : {};
+    const key = fetchKey(cfg);
+    const r = await fetch(url, { headers });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error((d.error && (d.error.message || d.error)) || 'HTTP ' + r.status);
+    const ids = C.uniq((d.data || []).map((m) => m.id).filter(Boolean));
+    if (!ids.length) throw new Error('the provider returned no models');
+    FETCHED.set(key, ids);
+    return ids;
+  }
+  /** Models known for the engine in cfg: read from the provider, or the workspace list. */
+  const knownModels = (cfg) => FETCHED.get(fetchKey(cfg)) || C.modelList(S.lib, cfg.provider);
+  V.knownModels = knownModels;
+  /** Changes the engine and remembers the model picked for each one («opus» means nothing to Codex). */
+  V.switchProvider = (cfg, provider) => {
+    if (cfg.provider === provider) return;
+    cfg.models = Object.assign({}, cfg.models, { [cfg.provider]: cfg.model || '' });
+    cfg.provider = provider;
+    cfg.model = cfg.models[provider] || '';
+  };
+  /** Model field of an engine panel; mutates cfg.model. */
+  V.engineModelField = (cfg, opts) => {
+    const p = cfg.provider;
+    const slot = h('div', { class: 'row', style: { gap: '6px', alignItems: 'flex-start', flexWrap: 'nowrap' } });
+    const note = h('div', { class: 'help' });
+    const say = () => {
+      note.textContent = FETCHED.has(fetchKey(cfg)) ? `${knownModels(cfg).length} models read from the provider.`
+        : canList(p) ? 'Load the list to see the models your account or server offers.'
+        : knownModels(cfg).length ? 'Edit this list in Settings → AI models.' : 'No models listed yet: add yours in Settings → AI models, or choose «Other…».';
+    };
+    const load = async (quiet) => {
+      note.textContent = 'Loading models…';
+      try { await fetchModels(cfg); draw(); }
+      catch (e) { note.textContent = (quiet ? 'Could not load the list' : '⚠ Could not load the list: ' + e.message) + '. You can still choose «Other…».'; }
+    };
+    const draw = () => {
+      slot.innerHTML = '';
+      slot.append(modelSelect(cfg.model, [{ label: ENGINE_LABELS[C.engineKey(p)] || p, models: knownModels(cfg) }], {
+        empty: p === 'azure' ? '— Choose a deployment —' : p === 'anthropic' ? 'Default (claude-sonnet-5-5)' : p === 'openai' ? 'Default (gpt-4.1)' : 'Default model of your plan',
+        onChange: (v) => { cfg.model = v; }
+      }));
+      if (canList(p)) slot.append(btn('Load list', () => load(false), { cls: 'sm', icon: 'refresh', title: 'Read the available models from the provider' }));
+      say();
+    };
+    draw();
+    if (canList(p) && !FETCHED.has(fetchKey(cfg)) && (cfg.apiKey || (p === 'openai' && cfg.baseUrl))) load(true);
+    return h('div', { class: 'field', style: (opts && opts.style) || {} }, h('div', { class: 'lbl' }, p === 'azure' ? 'Deployment' : 'Model'), slot, note);
+  };
+  /** Preferred model of an agent, prompt or step: any engine, so the lists of all of them are offered. */
+  V.preferredModel = (value, onChange, empty) => modelSelect(value,
+    Object.keys(ENGINE_LABELS).map((k) => ({ label: ENGINE_LABELS[k], models: C.modelList(S.lib, k) })),
+    { empty: empty || '— No preference —', placeholder: 'e.g. Claude Opus 5.6 or an exact id', onChange });
 
   /* ======================================================== *
    * Background run sessions
@@ -258,8 +348,7 @@
         if (p === 'anthropic' || p === 'openai' || p === 'azure') {
           if (p !== 'anthropic') cfgBox.append(h('div', { class: 'field' }, h('div', { class: 'lbl' }, p === 'azure' ? 'Endpoint' : 'Base URL'),
             h('input', { type: 'url', value: cfg.baseUrl, placeholder: p === 'azure' ? 'https://mi-recurso.openai.azure.com' : 'https://api.openai.com/v1 · http://localhost:11434/v1 (Ollama)', oninput: (e) => { cfg.baseUrl = e.target.value; } })));
-          cfgBox.append(h('div', { class: 'field' }, h('div', { class: 'lbl' }, p === 'azure' ? 'Deployment' : 'Model'),
-            h('input', { type: 'text', value: cfg.model, placeholder: p === 'anthropic' ? 'claude-sonnet-5-5' : p === 'azure' ? 'gpt-4o' : 'gpt-4.1 · openai/gpt-4.1 · llama3.1', oninput: (e) => { cfg.model = e.target.value; } })));
+          cfgBox.append(V.engineModelField(cfg));
           cfgBox.append(h('div', { class: 'field' }, h('div', { class: 'lbl' }, 'API key'),
             h('input', { type: 'password', value: cfg.apiKey, autocomplete: 'off', placeholder: 'Stays in this browser', oninput: (e) => { cfg.apiKey = e.target.value; } }),
             h('label', { class: 'check small', style: { marginTop: '6px' } }, h('input', { type: 'checkbox', checked: cfg.remember, onchange: (e) => { cfg.remember = e.target.checked; } }), 'Remember the key in this browser (never stored in files)')));
@@ -275,14 +364,15 @@
                 const picked = await pickServerFolder(cfg.cwd);
                 if (picked) { cfg.cwd = picked; cwdInput.value = picked; }
               }, { cls: 'sm', icon: 'folder', title: 'Choose the folder this run works in' }))));
-          cfgBox.append(h('div', { class: 'field' }, h('div', { class: 'lbl' }, 'Model (optional)'),
-            h('input', { type: 'text', value: cfg.model, placeholder: E.modelHint, oninput: (e) => { cfg.model = e.target.value; } })));
+          cfgBox.append(V.engineModelField(cfg));
           cfgBox.append(h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: cfg.allowAllTools, onchange: (e) => { cfg.allowAllTools = e.target.checked; } }),
             `Let ${E.name} edit files and run commands in the working folder`));
         }
+        if (p !== 'manual' && p !== 'simulate') cfgBox.append(h('label', { class: 'check', style: { marginTop: '10px' }, title: 'Off: a step uses its own model, then the one of its prompt or agent, and this one when none applies' },
+          h('input', { type: 'checkbox', checked: !!cfg.forceModel, onchange: (e) => { cfg.forceModel = e.target.checked; } }), 'Use this model in every step (ignore the preferred models of steps, prompts and agents)'));
         if (p !== 'manual') cfgBox.append(h('label', { class: 'check', style: { marginTop: '10px' } }, h('input', { type: 'checkbox', checked: autoApprove, onchange: (e) => { autoApprove = e.target.checked; } }), 'Approve human reviews automatically'));
       };
-      PROVIDERS.forEach((p) => provBox.append(h('label', { class: 'card target-card' + (cfg.provider === p.value ? ' on' : ''), style: { padding: '10px 12px' }, onclick: () => { cfg.provider = p.value; Array.from(provBox.children).forEach((c, i) => c.classList.toggle('on', PROVIDERS[i].value === p.value)); drawCfg(); } },
+      PROVIDERS.forEach((p) => provBox.append(h('label', { class: 'card target-card' + (cfg.provider === p.value ? ' on' : ''), style: { padding: '10px 12px' }, onclick: () => { V.switchProvider(cfg, p.value); Array.from(provBox.children).forEach((c, i) => c.classList.toggle('on', PROVIDERS[i].value === p.value)); drawCfg(); } },
         h('div', null, h('div', { style: { fontWeight: 650 } }, p.label), h('div', { class: 'muted small' }, p.desc)))));
       right.append(provBox, cfgBox);
       drawCfg();
@@ -325,7 +415,7 @@
       };
       const showStep = (s) => {
         main.innerHTML = '';
-        main.append(h('div', { class: 'card card-pad' }, h('div', { class: 'row', style: { marginBottom: '10px' } }, h('h3', { style: { margin: 0 } }, s.title), h('div', { class: 'grow' }), h('span', { class: 'chip' }, s.status), btn('Back to current step', () => { viewing = null; drawTimeline(); if (currentPanel) { main.innerHTML = ''; main.append(currentPanel); } }, { cls: 'sm ghost' })),
+        main.append(h('div', { class: 'card card-pad' }, h('div', { class: 'row', style: { marginBottom: '10px' } }, h('h3', { style: { margin: 0 } }, s.title), h('div', { class: 'grow' }), h('span', { class: 'chip' }, s.status), s.model ? h('span', { class: 'chip mono' }, s.model) : null, btn('Back to current step', () => { viewing = null; drawTimeline(); if (currentPanel) { main.innerHTML = ''; main.append(currentPanel); } }, { cls: 'sm ghost' })),
           s.durationMs != null ? h('div', { class: 'muted small', style: { marginBottom: '8px' } }, '⏱ ', C.fmtDuration(s.durationMs)) : null,
           stepLog(liveRun, s),
           s.prompt ? promptBox(s.prompt) : null,
@@ -354,7 +444,8 @@
         llm: async (composed, info) => {
           if (cfg.provider === 'simulate') {
             await new Promise((r) => setTimeout(r, 450));
-            if (info.kind === 'condition') return info.options[0] + '\n\n(simulation: the first option is chosen)';
+            // Each new visit takes the next option, so a simulated loop always finds its way out
+            if (info.kind === 'condition') return info.options[(info.step.attempt - 1) % info.options.length] + '\n\n(simulation: options are taken in order)';
             const by = composed.agent ? 'the agent `' + composed.agent + '`' : 'the AI';
             const skills = composed.skills.length ? ', applying the skills ' + composed.skills.join(', ') : '';
             const simFiles = (composed.files || []).map((p) => `\n\n\`\`\`\`markdown file=${p}\n# ${p}\n\n(simulated content of this file)\n\`\`\`\``).join('');
@@ -382,9 +473,13 @@
             return waitUser();
           }
           const E = AGENT_ENGINES[cfg.provider];
+          const picked = C.resolveModel(composed.modelPrefs, cfg.provider, { general: cfg.model, known: knownModels(cfg), force: cfg.forceModel });
+          if (picked.model) info.step.model = picked.model;
+          const skippedNote = C.skippedModelsText(picked);
+          if (skippedNote && info.log) info.log({ kind: 'info', text: skippedNote });
           const clock = h('span', { class: 'muted small mono' });
           const log = E ? h('div', { class: 'agent-log' }, h('div', { class: 'al-line info' }, h('span', { class: 'al-t' }, '0:00'), h('span', null, '·'), h('span', null, 'Starting ' + E.name + '…'))) : null;
-          const panel = h('div', { class: 'card card-pad' }, h('div', { class: 'row' }, h('span', { class: 'spinner' }), h('b', null, composed.title), h('span', { class: 'muted small' }, E ? ' · ' + E.name + ' working…' : ' · calling ' + cfg.provider + '…'), h('div', { class: 'grow' }), clock),
+          const panel = h('div', { class: 'card card-pad' }, h('div', { class: 'row' }, h('span', { class: 'spinner' }), h('b', null, composed.title), h('span', { class: 'muted small' }, (E ? ' · ' + E.name + ' working…' : ' · calling ' + cfg.provider + '…') + (picked.model ? ' · ' + picked.model : ''), skippedNote ? ' · ' + skippedNote : ''), h('div', { class: 'grow' }), clock),
             log ? h('div', { style: { marginTop: '10px' } }, h('div', { class: 'lbl small muted', style: { marginBottom: '4px' } }, 'Live activity'), log) : null,
             h('div', { style: { marginTop: '10px' } }, promptBox(composed)));
           setPanel(panel);
@@ -402,7 +497,7 @@
             while (log.childNodes.length > 500) log.firstChild.remove();
             if (atEnd) log.scrollTop = log.scrollHeight;
           };
-          return callLLM(cfg, composed, ctrl.signal, onEvent).finally(() => clearInterval(timer));
+          return callLLM(Object.assign({}, cfg, { model: picked.model }), composed, ctrl.signal, onEvent).finally(() => clearInterval(timer));
         },
         exec: async ({ node, step, command, log }) => {
           if (cfg.provider === 'simulate') { await new Promise((r) => setTimeout(r, 450)); return { code: 0, output: '(simulation: the check passes)' }; }
@@ -526,6 +621,7 @@
       h('button', { class: 'btn ghost icon sm', title: 'View', onclick: () => viewFile(f) }, icon('eye', 13)),
       h('button', { class: 'btn ghost icon sm', title: 'Download', onclick: () => download(f.path.split('/').pop(), f.content) }, icon('download', 13)))));
   }
+  V.filesList = filesList;
   function viewFile(f) {
     modal({ title: f.path, titleIcon: '📄', size: 'wide', body: h('pre', { class: 'code-view', style: { maxHeight: '65vh' } }, f.content),
       foot: (close) => [btn('Copy', () => copy(f.content), { icon: 'copy' }), btn('Download', () => download(f.path.split('/').pop(), f.content), { icon: 'download' }), btn('Close', () => close(), { cls: 'primary' })] });
@@ -564,6 +660,8 @@
   V.runs = function (root) {
     const page = h('div', { class: 'page' });
     page.append(h('div', { class: 'page-head' }, h('div', null, h('h1', null, '▶ Runs'), h('p', null, 'Launch workflows end to end and browse the history. With the folder connected, each run is saved in runs/<id>/ (run.json + REPORT.md).'))));
+    const waiting = location.protocol.startsWith('http') ? V.reviewsSection() : null;
+    if (waiting) page.append(waiting.el);
     const wfs = S.all('workflow');
     const live = activeRuns().sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)));
     const STATE = { running: ['⏳ Running', 'st-draft'], waiting: ['✋ Waiting for you', 'st-draft'], completed: ['✓ Completed', 'st-stable'], cancelled: ['⏹ Stopped', ''], error: ['⚠ Error', 'st-deprecated'] };
@@ -590,6 +688,7 @@
           h('td', null, r.steps.length), h('td', { class: 'muted small' }, r.durationMs != null ? C.fmtDuration(r.durationMs) : r.finishedAt ? C.fmtDuration(Date.parse(r.finishedAt) - Date.parse(r.startedAt)) : '—'), h('td', { class: 'muted small' }, timeAgo(r.startedAt)),
           h('td', null, h('button', { class: 'btn ghost icon sm', title: 'Remove from history', onclick: async (e) => { e.stopPropagation(); if (await confirmDialog('Remove this run from the browser history?')) { await S.idb.delRun(r.id); AIC.app.route(); } } }, icon('trash', 14))))))));
     });
+    return waiting ? waiting.stop : undefined;
   };
   function showRun(r) {
     const wf = S.get('workflow', r.workflow);

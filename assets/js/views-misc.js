@@ -173,6 +173,12 @@
       fld('Website', inp(cfg, 'websiteUrl', 'https://…')), fld('Privacy', inp(cfg, 'privacyUrl', 'https://…/privacy')), fld('Terms of use', inp(cfg, 'termsUrl', 'https://…/terms')),
       fld('Accent color', h('input', { type: 'text', value: cfg.accentColor || '#6E56CF', oninput: (e) => { cfg.accentColor = e.target.value; } })),
       h('div', { class: 'row', style: { justifyContent: 'flex-end' } }, btn('Save workspace', async () => { await S.saveConfig(cfg); toast('Settings saved', 'ok'); }, { cls: 'primary', icon: 'save' })));
+    cfg.models = Object.assign({}, cfg.models);
+    const models = h('div', { class: 'card card-pad' }, h('h3', { style: { marginTop: 0 } }, '🧠 AI models (shared)'),
+      h('p', { class: 'small muted', style: { marginTop: 0 } }, 'Models offered in the dropdowns for each engine. Type the exact id and press Enter; an empty list goes back to the default one. Anthropic and OpenAI-compatible engines can also load their list from the provider.'),
+      ...Object.keys(V.ENGINE_LABELS).map((k) => fld(V.ENGINE_LABELS[k], V.tagInput(C.modelList(S.lib, k), (v) => { if (v.length) cfg.models[k] = v; else delete cfg.models[k]; }, { list: true, placeholder: 'Model id' }),
+        k === 'copilot' ? 'Type /model in Copilot CLI to see the ones in your plan.' : null)),
+      h('div', { class: 'row', style: { justifyContent: 'flex-end' } }, btn('Save workspace', async () => { await S.saveConfig(cfg); toast('Settings saved', 'ok'); }, { cls: 'primary', icon: 'save' })));
     const me = h('div', { class: 'card card-pad' }, h('h3', { style: { marginTop: 0 } }, '👤 Personal preferences'),
       fld('Your name (default author)', V.fieldWidget({ key: 'author', kind: 'combo' }, S.prefs, () => S.savePrefs())),
       fld('Your Tribe / Area (default)', V.fieldWidget({ key: 'area', kind: 'combo' }, S.prefs, () => S.savePrefs()), 'Filled in automatically on the items you create or duplicate.'),
@@ -186,7 +192,7 @@
         btn('Download library.bundle.js', () => download('library.bundle.js', C.serializeBundle(S.lib), 'text/javascript'), { icon: 'download', title: 'To share the library without a folder: put it in library/' }),
         btn('Import…', () => V.importDialog(), { icon: 'upload' }),
         S.mode !== 'folder' && S.localChanges() ? btn('Discard local drafts', async () => { if (await confirmDialog('Changes made in this browser that are not in files will be lost.', { danger: true, ok: 'Discard' })) { S.clearOverlay(); S.loadFromBundle(); S.emit('load'); toast('Drafts discarded'); } }, { cls: 'danger' }) : null));
-    page.append(h('div', { class: 'grid cols-2', style: { alignItems: 'start' } }, ws, h('div', { class: 'col', style: { gap: '14px' } }, me, storage)));
+    page.append(h('div', { class: 'grid cols-2', style: { alignItems: 'start' } }, h('div', { class: 'col', style: { gap: '14px' } }, ws, models), h('div', { class: 'col', style: { gap: '14px' } }, me, storage)));
     root.append(page);
   };
 

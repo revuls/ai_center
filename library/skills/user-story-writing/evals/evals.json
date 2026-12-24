@@ -1,0 +1,115 @@
+{
+  "target": 90,
+  "cases": [
+    {
+      "id": "password-reset-story",
+      "prompt": "Our support team is drowning in \"I can't log in\" tickets. We want customers to be able to reset their own password from the login page using a link sent to their email. Can you write that up as a story the team can pick up in the next sprint?",
+      "checks": [
+        {
+          "type": "contains",
+          "value": "so that"
+        },
+        {
+          "type": "judge",
+          "value": "States the story as a role, a capability and a benefit (As a <role> I want <capability> so that <benefit>)."
+        },
+        {
+          "type": "judge",
+          "value": "Acceptance criteria are Given/When/Then scenarios covering the happy path plus at least one alternative or error case (e.g. unknown email, expired link)."
+        }
+      ]
+    },
+    {
+      "id": "profile-management-epic",
+      "prompt": "Here's the next item on our roadmap: \"Users can manage their profile.\" It covers uploading an avatar, changing their email with a verification step, changing their password, setting notification preferences, and deleting their account entirely. Write me the user story for it.",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "Breaks the request into several separate stories instead of delivering it as one single story."
+        },
+        {
+          "type": "judge",
+          "value": "Explains the basis for splitting (e.g. by workflow step, business rule, data or interface) rather than splitting silently."
+        },
+        {
+          "type": "judge",
+          "value": "Each resulting story has its own role/capability/benefit sentence and its own Gherkin acceptance criteria."
+        }
+      ]
+    },
+    {
+      "id": "order-cancellation-refund",
+      "prompt": "Product wants this in the next release: a customer can cancel an order and get a refund, but only within 2 hours of placing it and only if it hasn't shipped yet. The money goes back to the original card and takes 3-5 business days to appear. Write it up as a story for the team.",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "Provides between 3 and 7 Gherkin scenarios, not a single scenario and not an exhaustive list."
+        },
+        {
+          "type": "judge",
+          "value": "Scenarios cover the rule boundaries: cancelling inside the window, after the 2-hour window, and when the order has already shipped."
+        },
+        {
+          "type": "judge",
+          "value": "Includes notes such as out of scope, open questions, dependencies or a success metric."
+        }
+      ]
+    },
+    {
+      "id": "search-criteria-refine",
+      "prompt": "A teammate wrote this and it keeps getting bounced back in refinement:\n\n\"As a user I want a better search so that I can find things.\nAcceptance criteria: search should be fast, results should be relevant, and the UI should be user friendly.\"\n\nIt's for the product catalogue search on our e-commerce site. Can you fix it up so devs can actually build it?",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "Rewrites the acceptance criteria as Given/When/Then scenarios instead of vague adjective statements."
+        },
+        {
+          "type": "judge",
+          "value": "Replaces or flags unmeasurable wording ('fast', 'relevant', 'user friendly') with concrete thresholds, an open question, or a success metric."
+        },
+        {
+          "type": "judge",
+          "value": "Sharpens the role and benefit beyond the generic 'As a user ... so that I can find things'."
+        }
+      ]
+    },
+    {
+      "id": "websocket-migration-story",
+      "prompt": "Our dispatch dashboard polls the orders API every 30 seconds, and couriers complain they only see new jobs a minute after they're placed. Engineering wants to replace the polling with websockets. Write this up as a backlog item for us.",
+      "holdout": true,
+      "checks": [
+        {
+          "type": "judge",
+          "value": "Frames the story around value to a person (couriers/dispatchers seeing jobs sooner) rather than only the technical change."
+        },
+        {
+          "type": "judge",
+          "value": "Acceptance criteria are observable Given/When/Then behaviour (e.g. a new order appears within N seconds, reconnection after a dropped connection) rather than implementation steps."
+        },
+        {
+          "type": "judge",
+          "value": "Notes dependencies, out of scope, open questions or a success metric."
+        }
+      ]
+    },
+    {
+      "id": "definition-of-ready-check",
+      "prompt": "Sprint planning is tomorrow and I want a second opinion on this one before we commit to it:\n\n\"As a user, I want the reporting module to work well so that I'm happy with it. AC: the reports are correct and load quickly. Depends on the data-warehouse rebuild finishing first.\"\n\nShould we take it into the sprint?",
+      "holdout": true,
+      "checks": [
+        {
+          "type": "judge",
+          "value": "Gives a clear verdict on whether the story is ready to take into the sprint."
+        },
+        {
+          "type": "judge",
+          "value": "Evaluates the story against the INVEST criteria, naming specific failures such as not testable, not small, and not independent (the data-warehouse dependency)."
+        },
+        {
+          "type": "judge",
+          "value": "Says concretely what would have to change for it to be ready, e.g. testable Gherkin criteria and a real role and benefit."
+        }
+      ]
+    }
+  ]
+}

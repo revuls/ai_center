@@ -30,17 +30,17 @@
   function enginePanel(cfg) {
     const box = h('div', { class: 'col', style: { gap: '8px' } });
     const fields = h('div', { class: 'col', style: { gap: '8px' } });
-    const sel = h('select', { onchange: (e) => { cfg.provider = e.target.value; draw(); } }, ...ENGINES.map((e) => h('option', { value: e.value, selected: e.value === cfg.provider }, e.label)));
+    const sel = h('select', { onchange: (e) => { V.switchProvider(cfg, e.target.value); draw(); } }, ...ENGINES.map((e) => h('option', { value: e.value, selected: e.value === cfg.provider }, e.label)));
     const inp = (label, key, opts) => h('div', { class: 'field', style: { margin: 0 } }, h('div', { class: 'lbl' }, label),
       h('input', Object.assign({ type: 'text', value: cfg[key] || '', oninput: (e) => { cfg[key] = e.target.value; } }, opts || {})));
     function draw() {
       fields.innerHTML = '';
       const p = cfg.provider;
-      if (V.AGENT_ENGINES[p]) fields.append(V.bridgeStatus(p), inp('Model (optional)', 'model', { placeholder: V.AGENT_ENGINES[p].modelHint }));
+      if (V.AGENT_ENGINES[p]) fields.append(V.bridgeStatus(p), V.engineModelField(cfg, { style: { margin: 0 } }));
       if (p === 'openai') fields.append(inp('Base URL', 'baseUrl', { placeholder: 'https://api.openai.com/v1 · http://localhost:11434/v1 (Ollama)' }));
       if (p === 'azure') fields.append(inp('Endpoint', 'baseUrl', { placeholder: 'https://my-resource.openai.azure.com' }));
       if (p === 'anthropic' || p === 'openai' || p === 'azure') {
-        fields.append(inp(p === 'azure' ? 'Deployment' : 'Model', 'model', { placeholder: p === 'anthropic' ? 'claude-sonnet-5-5' : p === 'azure' ? 'gpt-4o' : 'gpt-4.1' }));
+        fields.append(V.engineModelField(cfg, { style: { margin: 0 } }));
         fields.append(inp('API key', 'apiKey', { type: 'password', autocomplete: 'off', placeholder: 'Stays in this browser' }),
           h('label', { class: 'check small' }, h('input', { type: 'checkbox', checked: cfg.remember, onchange: (e) => { cfg.remember = e.target.checked; } }), 'Remember the key in this browser'));
       }
@@ -241,7 +241,7 @@ Follow these best practices:
   "inputs": [{"name": "snake_case", "label": "…", "description": "…", "required": true}],
   "nodes": [
     {"id": "start", "type": "start", "title": "Start"},
-    {"id": "n1", "type": "step", "title": "…", "agent": "<agent id>", "prompt": "<optional prompt id>", "skills": ["<id>"], "knowledge": ["<id>"], "mcp": ["<id>"], "hooks": ["<step hook id>"], "instructions": "Use {{input}} and {{output_of_another_step}}", "deliverable": "…", "outputKey": "snake_case"},
+    {"id": "n1", "type": "step", "title": "…", "agent": "<agent id>", "prompt": "<optional prompt id>", "skills": ["<id>"], "knowledge": ["<id>"], "mcp": ["<id>"], "hooks": ["<step hook id>"], "instructions": "Use {{input}} and {{output_of_another_step}}", "model": "<optional: keep the existing one; add it only if the request asks for a specific model>", "deliverable": "…", "outputKey": "snake_case"},
     {"id": "h1", "type": "human", "title": "Review of …", "instructions": "…"},
     {"id": "c1", "type": "condition", "title": "…", "question": "…"},
     {"id": "k1", "type": "check", "title": "Run tests", "command": "npm test"},

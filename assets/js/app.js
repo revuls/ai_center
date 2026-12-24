@@ -27,6 +27,7 @@
         if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); this.palette(); }
       });
       await S.init();
+      if (location.protocol.startsWith('http')) AIC.views.loadReviews();
     },
 
     /* ---------- Theme ---------- */
@@ -74,7 +75,8 @@
         h('div', { class: 'nav-section' }, 'Library'),
         ...C.TYPE_ORDER.map((t) => link('#/library/' + t, C.TYPES[t].icon, C.TYPES[t].label, S.all(t).length)),
         h('div', { class: 'nav-section' }, 'Run and share'),
-        link('#/runs', 'play', 'Runs', (AIC.views.runningCount && AIC.views.runningCount()) || undefined),
+        link('#/runs', 'play', 'Runs', ((AIC.views.runningCount ? AIC.views.runningCount() : 0) + AIC.views.reviewCount()) || undefined),
+        link('#/schedules', '⏰', 'Schedules'),
         link('#/export', 'export', 'Export to AIs'),
         link('#/health', 'pulse', 'Health', (() => { const n = C.lint(S.lib).filter((i) => i.level === 'error').length; return n || undefined; })()),
         h('div', { class: 'nav-section' }, 'Help'),
@@ -159,6 +161,8 @@
           case 'new': r = V.editor(v, parts[1], null, parts[2]); break;
           case 'workflow': v.style.overflow = 'hidden'; r = V.workflow(v, parts[1]); break;
           case 'run': r = V.runner(v, parts[1], parts[2]); break;
+          case 'evals': r = V.skillEvals(v, parts[1]); break;
+          case 'schedules': r = V.schedules(v); break;
           case 'runs': r = V.runs(v); break;
           case 'export': r = V.exporter(v); break;
           case 'health': r = V.health(v); break;
@@ -188,6 +192,7 @@
         { label: 'Export to GitHub Copilot / M365 / Claude…', ico: '📦', run: () => this.go('#/export') },
         { label: 'Check library health', ico: '🩺', run: () => this.go('#/health') },
         { label: 'View runs', ico: '▶️', run: () => this.go('#/runs') },
+        { label: 'Schedules', ico: '⏰', run: () => this.go('#/schedules') },
         { label: 'Import files', ico: '📥', run: () => AIC.views.importDialog() },
         { label: S.mode === 'folder' ? 'Reload from disk' : 'Connect folder', ico: '📁', run: () => S.mode === 'folder' ? S.refresh() : this.connect() },
         { label: 'Toggle light/dark theme', ico: '🌓', run: () => this.toggleTheme() },
