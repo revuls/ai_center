@@ -104,7 +104,7 @@ Optional. Real tasks that tell whether the skill works. They stay in the library
 }
 ```
 
-- **checks**: `contains`, `not_contains` (ignore case), `regex`, `not_regex` (`^` and `$` match each line), `max_words`, and `judge` (an AI decides whether the answer meets the criterion). Prefer the exact ones: they are free and always give the same result.
+- **checks**: `contains`, `not_contains` (ignore case), `regex`, `not_regex` (`^` and `$` match each line; AIs often put a one-line answer between backticks, so start with ``^`?``), `max_words`, and `judge` (an AI decides whether the answer meets the criterion). Prefer the exact ones: they are free and always give the same result.
 - **Score**: percentage of checks passed in each case, averaged over the cases. The same cases run without the skill to show what it adds.
 - **holdout**: cases the improvement loop never shows to the AI that rewrites the skill. Keep about a third.
 - **Loop**: evaluate → rewrite from the failures → evaluate again, always from the best version. It ends on the target, after `patience` rounds without improving, at the round limit or at the AI call limit. A version is proposed only if it scores better and does not get worse on the holdout cases, and it is saved only when a person accepts it (or with `--auto-approve`).

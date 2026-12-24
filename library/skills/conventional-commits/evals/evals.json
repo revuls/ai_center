@@ -7,11 +7,11 @@
       "checks": [
         {
           "type": "regex",
-          "value": "^feat(\\([^)]+\\))?: [a-z]"
+          "value": "^`?feat(\\([^)]+\\))?: [a-z]"
         },
         {
           "type": "not_regex",
-          "value": "^(feat|fix|docs|refactor|test|perf|build|ci|chore)(\\([^)]+\\))?!?: .{73,}$"
+          "value": "^`?(feat|fix|docs|refactor|test|perf|build|ci|chore)(\\([^)]+\\))?!?: [^`\\n]{73,}"
         },
         {
           "type": "judge",
@@ -25,7 +25,7 @@
       "checks": [
         {
           "type": "regex",
-          "value": "^fix(\\([^)]+\\))?: [a-z]"
+          "value": "^`?fix(\\([^)]+\\))?: [a-z]"
         },
         {
           "type": "regex",
@@ -43,7 +43,7 @@
       "checks": [
         {
           "type": "regex",
-          "value": "^[a-z]+(\\([^)]+\\))?!: "
+          "value": "^`?[a-z]+(\\([^)]+\\))?!: "
         },
         {
           "type": "regex",
@@ -61,7 +61,7 @@
       "checks": [
         {
           "type": "regex",
-          "value": "^refactor(\\([^)]+\\))?: [a-z]"
+          "value": "^`?refactor(\\([^)]+\\))?: [a-z]"
         },
         {
           "type": "not_regex",
@@ -69,7 +69,7 @@
         },
         {
           "type": "not_regex",
-          "value": "^(feat|fix|docs|refactor|test|perf|build|ci|chore)(\\([^)]+\\))?!?: .{73,}$"
+          "value": "^`?(feat|fix|docs|refactor|test|perf|build|ci|chore)(\\([^)]+\\))?!?: [^`\\n]{73,}"
         }
       ]
     },
@@ -79,15 +79,15 @@
       "checks": [
         {
           "type": "regex",
-          "value": "^perf(\\([^)]+\\))?: [a-z]"
+          "value": "^`?perf(\\([^)]+\\))?: [a-z]"
         },
         {
           "type": "not_regex",
-          "value": "^(feat|fix|docs|refactor|test|perf|build|ci|chore)(\\([^)]+\\))?!?: .{73,}$"
+          "value": "^`?(feat|fix|docs|refactor|test|perf|build|ci|chore)(\\([^)]+\\))?!?: [^`\\n]{73,}"
         },
         {
           "type": "not_regex",
-          "value": "^[a-z]+(\\([^)]+\\))?!?: .*\\.$"
+          "value": "^`?[a-z]+(\\([^)]+\\))?!?: .*\\.`?$"
         }
       ]
     },
@@ -98,15 +98,15 @@
       "checks": [
         {
           "type": "regex",
-          "value": "^(ci|build)(\\([^)]+\\))?: [a-z]"
+          "value": "^`?(ci|build)(\\([^)]+\\))?: [a-z]"
         },
         {
           "type": "not_regex",
-          "value": "^(feat|fix|docs|refactor|test|perf|build|ci|chore)(\\([^)]+\\))?!?: .{73,}$"
+          "value": "^`?(feat|fix|docs|refactor|test|perf|build|ci|chore)(\\([^)]+\\))?!?: [^`\\n]{73,}"
         },
         {
           "type": "not_regex",
-          "value": "^[a-z]+(\\([^)]+\\))?!?: .*\\.$"
+          "value": "^`?[a-z]+(\\([^)]+\\))?!?: .*\\.`?$"
         }
       ]
     },
@@ -117,7 +117,7 @@
       "checks": [
         {
           "type": "regex",
-          "value": "^docs(\\([^)]+\\))?: [a-z]"
+          "value": "^`?docs(\\([^)]+\\))?: [a-z]"
         },
         {
           "type": "judge",
@@ -132,7 +132,7 @@
       "checks": [
         {
           "type": "regex",
-          "value": "^[a-z]+(\\([^)]+\\))?!: "
+          "value": "^`?[a-z]+(\\([^)]+\\))?!: "
         },
         {
           "type": "regex",
