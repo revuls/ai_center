@@ -1,0 +1,236 @@
+{
+  "name": "New agent or skill",
+  "description": "From a need to a reviewed library piece: decide whether it should be an agent or a skill, design it, create the files, validate them and evaluate them with a different agent, with human approvals. Use it when adding or reworking an agent or skill in the library.",
+  "icon": "🧬",
+  "hooks": [
+    "block-dangerous-commands",
+    "protect-secret-files"
+  ],
+  "tags": [
+    "ai-center",
+    "meta",
+    "agents",
+    "skills"
+  ],
+  "audience": [
+    "all"
+  ],
+  "targets": [
+    "copilot",
+    "claude",
+    "any"
+  ],
+  "status": "review",
+  "version": "1.0.0",
+  "author": "AI Center",
+  "updated": "2026-12-26",
+  "inputs": [
+    {
+      "name": "need",
+      "label": "What you need",
+      "description": "The task to cover, who will use it and an example request",
+      "required": true
+    },
+    {
+      "name": "type",
+      "label": "Type",
+      "description": "Optional: agent, skill, or empty to let the design decide",
+      "required": false
+    },
+    {
+      "name": "references",
+      "label": "Reference files or folders",
+      "description": "Optional: paths or globs to read as context, comma-separated",
+      "required": false
+    }
+  ],
+  "nodes": [
+    {
+      "id": "start",
+      "type": "start",
+      "title": "Start",
+      "x": 40,
+      "y": 220
+    },
+    {
+      "id": "design",
+      "type": "step",
+      "title": "Design the piece",
+      "agent": "agent-designer",
+      "skills": [
+        "agent-design",
+        "skill-design"
+      ],
+      "instructions": "Need:\n\n{{need}}\n\nRequested type (may be empty): {{type}}\n\nFollow the library profile in the attached best practices.\n\n1. Check the existing library for something to reuse or extend.\n2. Decide which piece fits: agent, skill, both, a change to an existing one, or neither. Apply only the design skill you need.\n3. Return the design. Do not create or edit files yet.\n\nIf the review asked for changes, revise this previous version instead of starting again (on the first pass there is none):\n\n{{design}}",
+      "outputKey": "design",
+      "deliverable": "Design with: recommendation and alternatives, id and description, responsibilities and limits, tools or resources, output contract, 3-6 test situations (including one that must not trigger it) and open questions",
+      "contextFiles": [
+        "{{references}}"
+      ],
+      "x": 320,
+      "y": 200
+    },
+    {
+      "id": "design_ok",
+      "type": "human",
+      "title": "Approve the design",
+      "owner": "Library maintainer",
+      "instructions": "Check that the piece is really needed, that it does not overlap with an existing one and that its limits and tools are right. If the design recommends not creating anything, discard the run here.",
+      "x": 600,
+      "y": 210
+    },
+    {
+      "id": "create",
+      "type": "step",
+      "title": "Create the files",
+      "agent": "agent-designer",
+      "skills": [
+        "agent-design",
+        "skill-design"
+      ],
+      "hooks": [
+        "lint-library-after-edit"
+      ],
+      "instructions": "Create the approved design (see the previous results) in the library.\n\n- Agents: library/agents/<id>.agent.md. Skills: library/skills/<id>/SKILL.md and only the resources they need.\n- Use the metadata fields of docs/FORMAT.md, with status: draft.\n- For a skill whose value shows in a text answer, add evals/evals.json with 4-6 cases, about a third with holdout: true.\n- Touch only the files of this design.\n\nIf the previous results include a failed lint, an evaluation with findings or requested changes, fix those points in the existing files instead of starting again.",
+      "outputKey": "files",
+      "deliverable": "Every created or changed file, complete, and a short list of decisions that differ from the design",
+      "context": "all",
+      "contextFiles": [
+        "docs/FORMAT.md"
+      ],
+      "x": 880,
+      "y": 200
+    },
+    {
+      "id": "lint",
+      "type": "check",
+      "title": "Validate the library",
+      "command": "node cli/aic.mjs lint",
+      "timeout": 120,
+      "outputKey": "lint",
+      "x": 1160,
+      "y": 210
+    },
+    {
+      "id": "evaluate",
+      "type": "step",
+      "title": "Evaluate independently",
+      "agent": "code-reviewer",
+      "skills": [
+        "agent-evaluation",
+        "skill-evaluation"
+      ],
+      "knowledge": [
+        "ai-asset-best-practices"
+      ],
+      "instructions": "Audit the new library files against the approved design. You did not write them: do not edit them.\n\nBoth are in the previous results; read the files themselves if you have access to them.\n\nApply agent-evaluation to agents and skill-evaluation to skills, with the library profile as the approved baseline. Audit statically and mark every check that was not executed as NOT RUN. Do not run `aic eval`: it makes AI calls and needs a person's approval.\n\nThe first line must be APPROVED or CHANGES REQUIRED.",
+      "outputKey": "evaluation",
+      "deliverable": "Verdict, static audit, findings with evidence and correction, and the behavioural tests still to run",
+      "context": "all",
+      "x": 1440,
+      "y": 200
+    },
+    {
+      "id": "evaluation_ok",
+      "type": "condition",
+      "title": "Evaluation approved?",
+      "question": "Did the evaluation give the APPROVED verdict (no blocking findings)?",
+      "x": 1720,
+      "y": 210
+    },
+    {
+      "id": "final_ok",
+      "type": "human",
+      "title": "Accept into the library",
+      "owner": "Library maintainer",
+      "instructions": "Read the files and the evaluation, and try the piece in your AI tool. The evaluation is static: tests marked NOT RUN are still pending. For a skill with cases you can run: node cli/aic.mjs eval <id> --provider <provider>",
+      "x": 2000,
+      "y": 130
+    },
+    {
+      "id": "end",
+      "type": "end",
+      "title": "Piece ready",
+      "deliverable": "New agent or skill in the library. Before committing: set its status, then run node cli/aic.mjs bundle and node cli/aic.mjs agents-md",
+      "x": 2280,
+      "y": 140
+    },
+    {
+      "id": "note1",
+      "type": "note",
+      "text": "🧬 Run it from the AI Center repository with an agentic provider, so the files are created before the lint check: node cli/aic.mjs run new-agent-or-skill --provider claude-code. With other engines, save the generated files in library/ before answering the check.",
+      "x": 320,
+      "y": -20
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "from": "start",
+      "to": "design"
+    },
+    {
+      "id": "e2",
+      "from": "design",
+      "to": "design_ok"
+    },
+    {
+      "id": "e3",
+      "from": "design_ok",
+      "to": "create",
+      "label": "approved"
+    },
+    {
+      "id": "e4",
+      "from": "design_ok",
+      "to": "design",
+      "label": "changes"
+    },
+    {
+      "id": "e5",
+      "from": "create",
+      "to": "lint"
+    },
+    {
+      "id": "e6",
+      "from": "lint",
+      "to": "evaluate",
+      "label": "pass"
+    },
+    {
+      "id": "e7",
+      "from": "lint",
+      "to": "create",
+      "label": "fail"
+    },
+    {
+      "id": "e8",
+      "from": "evaluate",
+      "to": "evaluation_ok"
+    },
+    {
+      "id": "e9",
+      "from": "evaluation_ok",
+      "to": "final_ok",
+      "label": "yes"
+    },
+    {
+      "id": "e10",
+      "from": "evaluation_ok",
+      "to": "create",
+      "label": "no"
+    },
+    {
+      "id": "e11",
+      "from": "final_ok",
+      "to": "end",
+      "label": "approved"
+    },
+    {
+      "id": "e12",
+      "from": "final_ok",
+      "to": "create",
+      "label": "changes"
+    }
+  ]
+}

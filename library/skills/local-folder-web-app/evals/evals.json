@@ -1,0 +1,105 @@
+{
+  "target": 85,
+  "cases": [
+    {
+      "id": "vacation-tracker-onedrive",
+      "prompt": "Make me an HTML app to track team vacation requests (person, start date, end date, status). No server: we'll put the folder on our team OneDrive, people open index.html by double-clicking it, and the data must be saved as JSON files in a data folder. Give me the folder structure and the code for saving a request.",
+      "checks": [
+        {
+          "type": "contains",
+          "value": "showDirectoryPicker"
+        },
+        {
+          "type": "contains",
+          "value": "updatedAt"
+        },
+        {
+          "type": "regex",
+          "value": "data/[A-Za-z_-]+/"
+        },
+        {
+          "type": "judge",
+          "value": "Stores one JSON file per vacation request (not a single shared JSON file) and checks for changes made by someone else before writing"
+        },
+        {
+          "type": "judge",
+          "value": "Data is read and written through a directory handle; the code never loads the data files with fetch or XMLHttpRequest"
+        },
+        {
+          "type": "judge",
+          "value": "The change check compares the file on disk with the version the user started editing, not with whatever was read most recently (a refresh during an edit must not hide another person's change)"
+        }
+      ]
+    },
+    {
+      "id": "filereader-save-correction",
+      "prompt": "I have a plain JS inventory page opened from file://. When the user clicks Save, use FileReader to write the whole inventory into data/inventory.json. Five of us share the folder through SharePoint. Just give me the save function.",
+      "checks": [
+        {
+          "type": "contains",
+          "value": "createWritable"
+        },
+        {
+          "type": "judge",
+          "value": "Explains that FileReader can only read files and cannot write data/inventory.json"
+        },
+        {
+          "type": "judge",
+          "value": "Advises against one shared inventory.json for five people on SharePoint and proposes one file per record (or another way to avoid overwriting each other's changes)"
+        }
+      ]
+    },
+    {
+      "id": "safari-users",
+      "prompt": "Half of the people who will edit data in our double-click HTML app (data saved as JSON files in a shared data folder) use Safari on Mac. How do I make saving work for them?",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "States plainly that Safari cannot write to a chosen folder with this approach, and does not claim saving will work in Safari"
+        },
+        {
+          "type": "judge",
+          "value": "Offers a realistic option: switching those users to Chrome or Edge, a read-only view, or a different architecture such as a server or SharePoint list"
+        }
+      ]
+    },
+    {
+      "id": "add-field-schema-change",
+      "holdout": true,
+      "prompt": "Our folder-based HTML app stores each customer visit as data/visits/<id>.json with schemaVersion 1. We need to add a 'followUpDate' field. About 400 files already exist and 6 people edit the data through OneDrive. How should I change the app?",
+      "checks": [
+        {
+          "type": "contains",
+          "value": "schemaVersion"
+        },
+        {
+          "type": "judge",
+          "value": "Old files without followUpDate still load (handled with a default when reading), and the schema version is increased"
+        },
+        {
+          "type": "judge",
+          "value": "Does not rewrite all 400 files at once, or requires explicit confirmation, a backup and no other editors before any bulk rewrite, because of OneDrive sync conflicts"
+        }
+      ]
+    },
+    {
+      "id": "folder-asked-every-time",
+      "holdout": true,
+      "prompt": "Our offline HTML app (opened with a double-click in Edge) asks every user to pick the data folder every single time they open it. It's always the same 'data' folder next to index.html. Can we make it ask only the first time?",
+      "checks": [
+        {
+          "type": "contains",
+          "value": "IndexedDB"
+        },
+        {
+          "type": "regex",
+          "value": "queryPermission|requestPermission"
+        },
+        {
+          "type": "judge",
+          "value": "Explains that the folder handle is saved after the first pick and restored on later visits, and that confirming permission must happen in a click handler (at most one click, or none if the user allows access on every visit)"
+        }
+      ]
+    }
+  ]
+}

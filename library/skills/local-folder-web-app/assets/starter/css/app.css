@@ -1,0 +1,27 @@
+:root {
+  --fg: #1f2328;
+  --muted: #59636e;
+  --line: #d1d9e0;
+  --accent: #0969da;
+  --warn: #9a6700;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: var(--fg);
+}
+
+body { margin: 0 auto; max-width: 48rem; padding: 1rem; }
+header { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; justify-content: space-between; }
+h1 { font-size: 1.4rem; margin: 0; }
+label { display: flex; flex-direction: column; gap: .25rem; font-size: .9rem; }
+input, textarea { font: inherit; padding: .4rem; border: 1px solid var(--line); border-radius: 4px; }
+button { font: inherit; padding: .4rem .8rem; border: 1px solid var(--accent); border-radius: 4px; background: #fff; color: var(--accent); cursor: pointer; }
+button[type="submit"], #connect { background: var(--accent); color: #fff; }
+form { display: grid; gap: .75rem; margin: 1rem 0; padding: 1rem; border: 1px solid var(--line); border-radius: 6px; }
+.actions { display: flex; gap: .5rem; }
+.toolbar { margin: 1rem 0; }
+#status { color: var(--muted); }
+.warning { color: var(--warn); }
+.records { list-style: none; padding: 0; }
+.records li { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; padding: .5rem 0; border-bottom: 1px solid var(--line); }
+.records strong { flex: 1 1 12rem; }
+.records small { color: var(--muted); flex: 1 1 100%; order: 3; }
+[hidden] { display: none !important; }
