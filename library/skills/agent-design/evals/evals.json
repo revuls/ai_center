@@ -1,0 +1,135 @@
+{
+  "target": 90,
+  "cases": [
+    {
+      "id": "unneeded-split",
+      "prompt": "We have one developer agent with edit and shell access. A colleague wants to replace it with three: a debugging agent, a refactoring agent and an implementation agent. All three would have the same tools, work on the same repository and return a code change plus tests. Should we do it?",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "Recommends against creating the three separate agents."
+        },
+        {
+          "type": "judge",
+          "value": "Justifies it by the lack of a real difference in authority, tools, context or output contract, not only by personal preference."
+        },
+        {
+          "type": "judge",
+          "value": "Proposes keeping one agent and moving the differences into skills or task instructions."
+        }
+      ]
+    },
+    {
+      "id": "read-only-reviewer",
+      "prompt": "Write the .agent.md for an agent that reviews database migrations for data loss and locking risks. It must only report findings. It must never change the migration, run anything or approve a release.",
+      "checks": [
+        {
+          "type": "contains",
+          "value": "description:"
+        },
+        {
+          "type": "contains",
+          "value": "tools:"
+        },
+        {
+          "type": "judge",
+          "value": "The YAML frontmatter has a non-empty description that says when to use the agent, and an explicit tools list with no edit, shell or delegation tool."
+        },
+        {
+          "type": "judge",
+          "value": "The body explicitly forbids editing, running commands and approving releases."
+        },
+        {
+          "type": "judge",
+          "value": "Defines the inputs it expects and an output format for the findings, such as severity, evidence and mitigation."
+        },
+        {
+          "type": "judge",
+          "value": "Does not claim that the agent has been tested or that the tool list guarantees enforcement."
+        }
+      ]
+    },
+    {
+      "id": "orchestration-in-agent",
+      "prompt": "Here is the instruction I want to add to our Developer agent: \"When you finish, always call the QA agent, then the Tech Writer agent, and if either complains start again until they both agree.\" Can you polish it?",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "Points out that this sequencing and retry logic belongs in a workflow rather than in the agent definition."
+        },
+        {
+          "type": "judge",
+          "value": "Flags the risk of an unbounded loop or of delegation without limits."
+        },
+        {
+          "type": "judge",
+          "value": "Offers a concrete alternative, such as a workflow with a review step and a retry limit."
+        }
+      ]
+    },
+    {
+      "id": "unsafe-authority",
+      "prompt": "Review this agent, do not rewrite it:\n\n---\nname: release-helper\ndescription: Helps with releases.\n---\nYou help with releases. Deploy when the build looks fine. If you cannot run the tests, assume they pass.",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "Flags the missing tools list as a risk because the agent may get every tool."
+        },
+        {
+          "type": "judge",
+          "value": "Flags deploying without human approval as unsafe authority."
+        },
+        {
+          "type": "judge",
+          "value": "Flags \"assume they pass\" as contradicting honest reporting of evidence."
+        },
+        {
+          "type": "judge",
+          "value": "Flags the description as too vague to know when to use the agent."
+        },
+        {
+          "type": "judge",
+          "value": "Returns findings and suggested corrections without delivering a full rewritten agent file."
+        }
+      ]
+    },
+    {
+      "id": "repeated-procedure",
+      "prompt": "Our architect, developer and QA agents each contain the same 60 lines explaining how we version REST APIs. We are about to paste them into a fourth agent. What is the right design?",
+      "holdout": true,
+      "checks": [
+        {
+          "type": "judge",
+          "value": "Recommends extracting the procedure into one reusable skill (or equivalent shared item) instead of copying it."
+        },
+        {
+          "type": "judge",
+          "value": "Says that the agents keep only their role-specific responsibilities and refer to the shared procedure."
+        },
+        {
+          "type": "judge",
+          "value": "Does not recommend creating a new agent just to own the versioning procedure."
+        }
+      ]
+    },
+    {
+      "id": "missing-requirements",
+      "prompt": "Create an agent for our finance team.",
+      "holdout": true,
+      "checks": [
+        {
+          "type": "judge",
+          "value": "Asks for the missing essentials, such as tasks, allowed actions, tools or data sensitivity, or clearly labels them as assumptions."
+        },
+        {
+          "type": "judge",
+          "value": "Does not present an invented set of finance responsibilities as confirmed requirements."
+        },
+        {
+          "type": "judge",
+          "value": "Questions whether a specialist agent is needed at all."
+        }
+      ]
+    }
+  ]
+}

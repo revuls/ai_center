@@ -7,9 +7,9 @@ tags: [ai-center, quality, best-practices]
 audience: [all]
 targets: [any]
 status: stable
-version: "1.0.0"
+version: "1.1.0"
 author: AI Center
-updated: 2026-12-09
+updated: 2026-12-26
 ---
 
 > The short, checkable version of these rules lives in the app (✅ *Best practices* card in every editor) and drives **Generate with AI** and `node cli/aic.mjs lint`. This document explains the reasoning.
@@ -58,6 +58,28 @@ updated: 2026-12-09
 - `SKILL.md` under ~500 lines: put long material in `references/` and link it (progressive disclosure).
 - Numbered procedure + quality checklist + example + common mistakes.
 - Deterministic work goes in `scripts/` (with a shebang), not in prose.
+
+## 🧬 Library profile for agents and skills
+
+The approved local profile for the design and evaluation skills (`agent-design`, `skill-design`, `agent-evaluation`, `skill-evaluation`). It applies to files in an AI Center `library/`; in any other repository those skills use their own defaults.
+
+| Topic | In the library |
+|---|---|
+| **Location** | `library/agents/<id>.agent.md` and `library/skills/<id>/SKILL.md`; never edit the exported copies (`.github/`, `.claude/`…) |
+| **Agent metadata** | The fields in `docs/FORMAT.md`. `name` is the display name; the file name is the id. Tools use the library names (`search`, `edit`, `fetch`…): the export adds the Copilot aliases |
+| **Skill metadata** | `name`, `description` and `metadata`, plus optional `license` and `allowed-tools`. The export removes `metadata` |
+| **Sections** | Names are free. Agents: mission, how you work, rules, output format. Skills: numbered procedure, checks, output |
+| **Language** | English; keep the spelling of the file you edit, American for new files |
+| **Skill evaluation** | Cases in `evals/evals.json`, run with `node cli/aic.mjs eval <id>` |
+| **Validation** | `node cli/aic.mjs lint`, then `bundle` and `agents-md` |
+
+**Common rules.** Agents inherit the global instructions (`team-standards`), which are exported with them, so they do not repeat them:
+
+- A rule stated there counts as covered (*inherited*).
+- A rule missing from both is a gap in the **global rules**: report it as a recommendation, without failing the agent.
+- The agent itself must state the rules its role depends on: *trust* if it reads external content, *authority* if it edits or runs commands, *coordination* if it delegates.
+- An agent that contradicts a global rule fails.
+- Agents meant to be used outside the library may carry their own copy of the rules.
 
 ## 📏 Instructions
 

@@ -15,7 +15,7 @@
 
 1. Open **`index.html`** in Chrome or Edge (double click).
 2. Click **Connect folder** and pick this folder (the one containing `library/`). From then on, every change is saved to files.
-3. Browse the starter library: 9 agents, 16 prompts, 21 skills, 4 instructions, 6 knowledge documents, 5 MCP servers, 4 hooks and 6 workflows.
+3. Browse the starter library: 10 agents, 16 prompts, 26 skills, 4 instructions, 6 knowledge documents, 5 MCP servers, 4 hooks and 7 workflows.
 4. Open **Feature end to end** and click **Run → Simulation** to see an E2E workflow.
 5. Go to **Export to AIs**, pick *GitHub Copilot* and *Copilot M365* and write the files into your repository.
 

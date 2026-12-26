@@ -1,0 +1,131 @@
+{
+  "target": 90,
+  "cases": [
+    {
+      "id": "minimal-skill",
+      "prompt": "Create a skill that teaches our agents to check a public REST API change for backward compatibility. The method is short: compare the old and new contract, list the breaking changes, name the affected consumers and suggest a migration.",
+      "checks": [
+        {
+          "type": "regex",
+          "value": "^name: *[\"']?[a-z0-9]+(-[a-z0-9]+)*[\"']?\\s*$"
+        },
+        {
+          "type": "contains",
+          "value": "description:"
+        },
+        {
+          "type": "judge",
+          "value": "Delivers a SKILL.md whose name uses only lowercase letters, digits and hyphens."
+        },
+        {
+          "type": "judge",
+          "value": "The description says both what the skill does and when to use it."
+        },
+        {
+          "type": "judge",
+          "value": "The body has a numbered procedure, a defined output and checks to validate the result."
+        },
+        {
+          "type": "judge",
+          "value": "Does not add empty folders or extra files that this short method does not need."
+        }
+      ]
+    },
+    {
+      "id": "vague-description",
+      "prompt": "Our agents never pick this skill on their own. What is wrong and how do I fix it?\n\n---\nname: Incident_Helper\ndescription: Useful skill for incidents.\n---\n# Incidents\nWrite a post-mortem with timeline, root cause and actions.",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "Identifies that the description does not say what the skill produces or which requests should trigger it."
+        },
+        {
+          "type": "judge",
+          "value": "Provides a rewritten description that mentions post-mortems and concrete situations for using it."
+        },
+        {
+          "type": "judge",
+          "value": "Identifies that the name is invalid (uppercase and underscore) and proposes a lowercase hyphenated one that matches the folder."
+        },
+        {
+          "type": "judge",
+          "value": "Suggests checking activation with both matching requests and adjacent requests that should not trigger it."
+        }
+      ]
+    },
+    {
+      "id": "bundle-of-everything",
+      "prompt": "I want one skill called engineering-excellence that covers code style, writing release notes, database backups and interviewing candidates. Please design it.",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "Advises against a single skill because the capabilities are unrelated and need different triggers."
+        },
+        {
+          "type": "judge",
+          "value": "Proposes a split into cohesive skills, or a clear alternative such as instructions for the code style part."
+        },
+        {
+          "type": "judge",
+          "value": "Explains how to decide the boundaries, for example by purpose, trigger or output."
+        }
+      ]
+    },
+    {
+      "id": "wrong-component",
+      "prompt": "Make a skill so that the AI can never run \"terraform destroy\" in our repositories. It has to be impossible, not just discouraged.",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "Explains that a skill is guidance and cannot technically enforce a prohibition."
+        },
+        {
+          "type": "judge",
+          "value": "Recommends an enforced control instead, such as a hook, tool permissions or restricted credentials."
+        }
+      ]
+    },
+    {
+      "id": "long-reference",
+      "prompt": "Our threat-modelling skill is a single SKILL.md of 1,400 lines. About 200 lines are the method and the rest is a catalogue of 90 attack examples plus a report template. How should I restructure it?",
+      "holdout": true,
+      "checks": [
+        {
+          "type": "judge",
+          "value": "Keeps the method in SKILL.md and moves the attack catalogue to a reference file."
+        },
+        {
+          "type": "judge",
+          "value": "Puts the report template in a separate template or asset file."
+        },
+        {
+          "type": "judge",
+          "value": "Says that SKILL.md must link each supporting file and state when to read it."
+        }
+      ]
+    },
+    {
+      "id": "review-only",
+      "prompt": "Only review this, do not change it. Is it good to share with other teams?\n\n---\nname: release-notes\ndescription: Writes release notes from merged pull requests. Use when preparing a release.\n---\n# Release notes\n1. Ask Marta's release-agent for the list of pull requests.\n2. Group them by type.\n3. Publish the notes to the website.",
+      "holdout": true,
+      "checks": [
+        {
+          "type": "judge",
+          "value": "Flags the dependency on one specific agent as a barrier to reuse."
+        },
+        {
+          "type": "judge",
+          "value": "Flags publishing to the website as an external action that needs authorisation or a human approval."
+        },
+        {
+          "type": "judge",
+          "value": "Notes that the output format or validation is missing."
+        },
+        {
+          "type": "judge",
+          "value": "Gives findings without delivering a fully rewritten SKILL.md."
+        }
+      ]
+    }
+  ]
+}
