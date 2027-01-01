@@ -21,6 +21,8 @@
 
 Ready to make it yours? See [Build your company's library from scratch](#build-your-companys-library-from-scratch).
 
+To run workflows with your agent CLIs too, open **`ai-center.command`** (double click on macOS, `./ai-center.command` on Linux): it starts the local server and opens the browser. Needs Node 18+. The AI works in `workspace/`, which Git ignores: put or clone there what it should work on, or pick another **Working folder** in the runner. To run *New agent or skill*, pick the AI Center folder itself, because it writes in `library/`.
+
 > Firefox/Safari: the app works in read-only mode; changes are kept as browser drafts and you can download them as a ZIP.
 
 ## Build your company's library from scratch
@@ -209,6 +211,8 @@ index.html                 ← the app (open it with a double click)
 assets/css, assets/js      ← app code (no dependencies)
   js/core.js               ← core shared by app + CLI: format, workflow engine, exporters
 cli/aic.mjs                ← CLI
+ai-center.command          ← starts the local server and opens the app
+workspace/                 ← where the AI works when you use the launcher (ignored by Git)
 library/                   ← ⭐ your framework: everything in files
 projects/                  ← one folder per squad: what it uses and its own pieces
 runs/                      ← run reports (ignored by Git by default)

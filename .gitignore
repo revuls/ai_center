@@ -1,4 +1,5 @@
 runs/
+workspace/
 dist/
 ai-runs/
 .DS_Store
