@@ -37,6 +37,7 @@ for (let i = 0; i < argv.length; i++) {
 }
 const cmd = pos.shift() || 'help';
 const LIB_DIR = path.resolve(flags.lib || path.join(ROOT, 'library'));
+const PROJECTS_DIR = path.join(path.dirname(LIB_DIR), 'projects'); // squads, next to the common library
 
 const c = {
   b: (s) => `\x1b[1m${s}\x1b[0m`, dim: (s) => `\x1b[2m${s}\x1b[0m`, g: (s) => `\x1b[32m${s}\x1b[0m`,
@@ -64,7 +65,22 @@ function readTree(dir, prefix = '') {
   }
   return out;
 }
-function loadLib() { return C.libraryFromFiles(readTree(LIB_DIR)); }
+const loadCommon = () => C.libraryFromFiles(readTree(LIB_DIR));
+const projectIds = () => (fs.existsSync(PROJECTS_DIR) ? fs.readdirSync(PROJECTS_DIR, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith('.')).map((d) => d.name).sort() : []);
+const readProject = (id) => C.projectFromFiles(id, readTree(path.join(PROJECTS_DIR, id)));
+/** The project of --project, or null. Stops when it does not exist or cannot be read. */
+function currentProject() {
+  if (flags.project === undefined) return null;
+  if (!projectIds().includes(flags.project)) die(`Project not found: ${flags.project === true ? '(give an id)' : flags.project}. Use: node cli/aic.mjs projects`);
+  const p = readProject(flags.project);
+  if (p.problem) die(`projects/${p.id}: ${p.problem}`);
+  return p;
+}
+/** The common library or, with --project, what that project sees. */
+function loadLib() {
+  const project = currentProject();
+  return project ? C.projectLib(loadCommon(), project) : loadCommon();
+}
 /** Hook items by id from the library on disk (deprecated ones are skipped). */
 function libHooks(ids) {
   if (!ids || !ids.length) return [];
@@ -461,10 +477,14 @@ ${c.b('Usage')}  node cli/aic.mjs <command> [options]
                                    Claude Code, Codex): the app runs and generates with your subscription login.
                                    --copilot-bin/--claude-bin/--codex-bin <path> · --use-api-keys to keep API keys
   ${c.cy('new')} <type> "<name>"               Create an item from a template
+  ${c.cy('projects')}                         List the projects (squads) in projects/
+  ${c.cy('new project')} "<name>"              Create projects/<id>/project.json
   ${c.cy('agents-md')}                        Regenerate the framework AGENTS.md (for agents working in this repo)
 
 ${c.b('Global options')}
-  --lib <dir>    Library folder (default ./library)
+  --lib <dir>    Library folder (default ./library). Projects are read from the projects/ folder next to it
+  --project <id> Work as one squad: its pieces, the common ones it uses and what they need.
+                 For list, lint, export, runbook, run, resume and new
 
 ${c.b('Examples')}
   node cli/aic.mjs export copilot --out ../my-repo
@@ -472,7 +492,10 @@ ${c.b('Examples')}
   node cli/aic.mjs run bugfix --input symptoms="…" --provider codex --auto-approve
 `;
 
+const PROJECT_COMMANDS = ['list', 'lint', 'export', 'runbook', 'run', 'resume', 'new'];
 async function main() {
+  // The other commands write in the common library: ignoring the flag there would do the wrong thing in silence
+  if (flags.project !== undefined && !PROJECT_COMMANDS.includes(cmd)) die(`«${cmd}» does not support --project yet (${PROJECT_COMMANDS.join(', ')})`);
   switch (cmd) {
     case 'help': case '-h': case '--help': console.log(HELP); break;
 
@@ -483,17 +506,32 @@ async function main() {
         const items = lib.items.filter((i) => i.type === t);
         if (!items.length) return;
         console.log('\n' + c.b(`${C.TYPES[t].icon} ${C.TYPES[t].label} (${items.length})`));
-        items.forEach((i) => console.log(`  ${c.cy(i.id.padEnd(28))} ${i.name} ${c.dim('· ' + [i.status, i.author, i.area].filter(Boolean).join(' · '))}`));
+        items.forEach((i) => console.log(`  ${c.cy(i.id.padEnd(28))} ${i.name} ${c.dim('· ' + [i.status, i.author, i.area].filter(Boolean).join(' · '))}${i._project ? c.m(i._replaces ? ' · replaces the common one' : ' · own') : ''}`));
       });
       console.log();
       break;
     }
 
+    case 'projects': {
+      const common = loadCommon();
+      const ids = projectIds();
+      if (!ids.length) console.log('No projects yet. Create one with: node cli/aic.mjs new project "<name>"');
+      ids.forEach((id) => {
+        const p = readProject(id);
+        if (p.problem) { console.log(`${c.cy(id.padEnd(20))} ${c.r('✖ ' + p.problem)}`); return; }
+        console.log(`${c.cy(id.padEnd(20))} ${c.b(p.name)} ${c.dim('· ' + [p.area, p.owners.join(', '), `${p.items.length} own`, `${C.projectLib(common, p).items.length} of ${common.items.length} items in total`].filter(Boolean).join(' · '))}`);
+      });
+      break;
+    }
+
     case 'lint': {
       const lib = loadLib();
-      const issues = C.lint(lib);
+      const project = currentProject();
+      // Without --project, the common library and every project: a change in the first can break the others
+      const issues = project ? C.lintProject(loadCommon(), project)
+        : [...C.lint(lib), ...projectIds().flatMap((id) => C.lintProject(lib, readProject(id)).map((i) => (i.type === 'project' ? i : Object.assign({}, i, { where: id }))))];
       const col = { error: c.r, warn: c.y, info: c.cy };
-      issues.forEach((i) => console.log(`${col[i.level]((i.level.toUpperCase()).padEnd(6))} ${c.b(i.type + ':' + i.id)} ${i.msg}`));
+      issues.forEach((i) => console.log(`${col[i.level]((i.level.toUpperCase()).padEnd(6))} ${c.b((i.where ? i.where + ' › ' : '') + i.type + ':' + i.id)} ${i.msg}`));
       const e = issues.filter((i) => i.level === 'error').length;
       console.log(`\n${lib.items.length} items · ${e ? c.r(e + ' errors') : c.g('0 errors')} · ${issues.filter((i) => i.level === 'warn').length} warnings · ${issues.filter((i) => i.level === 'info').length} suggestions`);
       process.exit(e ? 1 : 0);
@@ -508,10 +546,14 @@ async function main() {
     }
 
     case 'export': {
+      const project = currentProject();
+      if (project && flags.tag) die('Use --project or --tag, not both');
       const lib = loadLib();
-      let targets = pos.length ? pos : ['copilot'];
+      let targets = pos.length ? pos : project && project.targets.length ? project.targets : ['copilot'];
+      const unknown = targets.filter((t) => t !== 'all' && !C.EXPORTERS[t]);
+      if (project && unknown.length) die('Unknown target: ' + unknown.join(', '));
       if (targets.includes('all')) targets = Object.keys(C.EXPORTERS);
-      const out = path.resolve(flags.out || path.join(ROOT, 'dist'));
+      const out = path.resolve(flags.out || path.join(ROOT, 'dist', project ? project.id : ''));
       const files = C.exportTargets(lib, targets, { tag: flags.tag });
       files.forEach((f) => writeOut(out, f.path, f.icon ? iconPng(f.icon) : f.content));
       console.log(c.g('✔') + ` ${files.length} files (${targets.join(', ')}) → ${out}`);
@@ -570,7 +612,7 @@ async function main() {
       });
       console.log(`\n${c.b('▶ ' + wf.name)} ${c.dim('· provider ' + provider + ' · ' + path.relative(process.cwd(), runDir))}`);
       // What `resume` needs to go on under the same conditions
-      const settings = { provider, model: flags.model || '', forceModel: !!flags['force-model'], cwd: path.resolve(flags.cwd || '.'), contextDir: ctxBase, inlineContext: !!flags['inline-context'], writeFiles: writeTo || '' };
+      const settings = { project: flags.project || '', provider, model: flags.model || '', forceModel: !!flags['force-model'], cwd: path.resolve(flags.cwd || '.'), contextDir: ctxBase, inlineContext: !!flags['inline-context'], writeFiles: writeTo || '' };
       let decision = saved && saved.decision; // answers only the review that was waiting, not the next ones
       const decided = () => { const d = decision; decision = null; return d; };
       let n = saved ? saved.run.steps.length - 1 : 0;
@@ -658,13 +700,23 @@ async function main() {
 
     case 'new': {
       const type = pos[0]; const name = pos.slice(1).join(' ');
-      if (!C.TYPES[type] || !name) die('Usage: new <type> "<name>"');
+      if (type === 'project' && name) {
+        if (flags.project !== undefined) die('A project cannot be inside another one');
+        const id = C.slugify(name);
+        if (fs.existsSync(path.join(PROJECTS_DIR, id))) die('Already exists: projects/' + id);
+        writeOut(PROJECTS_DIR, `${id}/project.json`, JSON.stringify({ name, description: '', area: '', owners: [], uses: [], targets: ['copilot'] }, null, 2) + '\n');
+        console.log(`${c.g('✔')} Created projects/${id}/project.json\n  Fill in «owners» and «uses» (e.g. "workflow:bugfix"), then: node cli/aic.mjs list --project ${id}`);
+        break;
+      }
+      if (!C.TYPES[type] || !name) die('Usage: new <type|project> "<name>"');
+      const project = currentProject();
+      const base = project ? path.join(PROJECTS_DIR, project.id) : LIB_DIR;
       const it = C.newItem(type, { id: C.slugify(name), name, description: 'TODO: describe when to use it.', body: type === 'hook' ? '#!/usr/bin/env bash\nset -euo pipefail\ninput="$(cat)"\n# TODO: exit 0 when it does not apply; exit 2 with a reason on stderr to block\nexit 0\n' : '# ' + name + '\n\nTODO\n' }, { lib: loadLib() });
       const f = C.itemToFile(it);
-      const full = path.join(LIB_DIR, f.path);
+      const full = path.join(base, f.path);
       if (fs.existsSync(full)) die('Already exists: ' + f.path);
-      writeOut(LIB_DIR, f.path, f.content);
-      console.log(c.g('✔') + ' Created library/' + f.path);
+      writeOut(base, f.path, f.content);
+      console.log(c.g('✔') + ` Created ${project ? 'projects/' + project.id : 'library'}/${f.path}`);
       break;
     }
 
@@ -711,6 +763,8 @@ async function prepareResume() {
     decision = { option: flags.option };
   }
   const s = run.settings || {};
+  if (flags.project !== undefined && flags.project !== (s.project || '')) die(s.project ? `This run belongs to the project «${s.project}»` : 'This run does not belong to a project');
+  if (s.project) flags.project = s.project;
   const from = { provider: s.provider, model: s.model, 'force-model': s.forceModel, cwd: s.cwd, 'context-dir': s.contextDir, 'inline-context': s.inlineContext, 'write-files': s.writeFiles };
   Object.keys(from).forEach((k) => { if (flags[k] === undefined && from[k]) flags[k] = from[k]; });
   if (flags.cwd && !fs.existsSync(flags.cwd)) die(`The working folder of that run no longer exists: ${flags.cwd}. Pass --cwd <folder>`);

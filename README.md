@@ -188,6 +188,20 @@ Requires Node 18+. No dependencies (`npm` is not needed; `package.json` only add
 - The app regenerates `library/library.bundle.js` automatically: whoever opens `index.html` **without connecting the folder** (e.g. from OneDrive/SharePoint) sees the up-to-date library in read-only mode.
 - CI included (`.github/workflows/ai-center.yml`): validates the library and checks the bundle is up to date.
 
+## Projects: one per squad
+
+With many teams, nobody needs the whole library. A project in `projects/<id>/` selects what a squad uses from the common library and adds its own pieces:
+
+```bash
+node cli/aic.mjs projects                                              # which ones exist
+node cli/aic.mjs new project "Payments"                                # create one
+node cli/aic.mjs list --project payments                               # what that squad sees
+node cli/aic.mjs export copilot --project payments --out ../payments-api
+node cli/aic.mjs run bugfix --project payments --input symptoms="…" --provider copilot --cwd ../payments-api
+```
+
+`payments` and `people` are fictional examples. Only the CLI knows about projects for now: the app still shows just the common library. Projects organize, they do not restrict access: anyone who can read the repository sees them all. Format and rules in [docs/FORMAT.md](docs/FORMAT.md#-project--projectsidprojectjson).
+
 ## Structure
 
 ```text
@@ -196,6 +210,7 @@ assets/css, assets/js      ← app code (no dependencies)
   js/core.js               ← core shared by app + CLI: format, workflow engine, exporters
 cli/aic.mjs                ← CLI
 library/                   ← ⭐ your framework: everything in files
+projects/                  ← one folder per squad: what it uses and its own pieces
 runs/                      ← run reports (ignored by Git by default)
 docs/FORMAT.md             ← file specification
 AGENTS.md                  ← guide for agents working in this repo

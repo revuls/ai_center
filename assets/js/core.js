@@ -782,6 +782,98 @@
     const L = indexLib(lib);
     return arr(wf && wf.hooks).map((id) => L.get('hook', id)).filter((x) => x && x.status !== 'deprecated');
   }
+  /* ------------------------------------------------------------------ *
+   * Projects: a squad's selection of the common library plus its own pieces
+   *   projects/<id>/project.json + the same folders as library/
+   * ------------------------------------------------------------------ */
+  const PROJECT_ID_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+  const itemKey = (it) => it.type + ':' + it.id;
+  function projectFromFiles(id, files) {
+    const f = (files || []).find((x) => x.path === 'project.json');
+    let config = {}; let problem = '';
+    if (!f) problem = 'Missing project.json.';
+    else {
+      try { config = JSON.parse(f.content); } catch (e) { problem = 'Invalid project.json: ' + e.message; }
+      if (!problem && (!config || typeof config !== 'object' || Array.isArray(config))) problem = 'project.json must contain an object.';
+      if (problem) config = {};
+    }
+    return { id, name: String(config.name || id), description: String(config.description || ''), area: String(config.area || ''),
+      owners: arr(config.owners).map(String), uses: uniq(arr(config.uses).map(String)), targets: arr(config.targets).map(String),
+      problem, items: libraryFromFiles(files).items };
+  }
+  /** Keys (type:id) an item needs to work. Handoffs are left out: they are optional and would chain most agents. */
+  function itemDeps(it) {
+    const keys = [];
+    const add = (type, v) => arr(v).forEach((id) => keys.push(type + ':' + id));
+    const pieces = (x) => { add('skill', x.skills); add('knowledge', x.knowledge); add('mcp', x.mcp); };
+    if (it.type === 'agent') pieces(it);
+    if (it.type === 'prompt') add('agent', it.agent);
+    if (it.type === 'workflow') {
+      add('hook', it.hooks);
+      (it.nodes || []).forEach((n) => { add('agent', n.agent); add('prompt', n.prompt); add('hook', n.hooks); pieces(n); });
+    }
+    return uniq(keys);
+  }
+  /** Common items every project gets and none can replace: global rules and guardrail hooks. */
+  function mandatoryItems(lib) {
+    return [...(lib.items || []).filter((i) => i.type === 'instruction' && i.global && i.status !== 'deprecated'), ...guardrailHooks(lib)];
+  }
+  /**
+   * The library as a project sees it: its own items, the ones in `uses`, everything they need and the mandatory ones.
+   * With the same type and id, the project's item wins (except over mandatory ones). Nothing in `lib` is modified.
+   */
+  function projectLib(lib, project) {
+    const common = new Map((lib.items || []).map((i) => [itemKey(i), i]));
+    const own = new Map(project.items.map((i) => [itemKey(i), i]));
+    const mandatory = mandatoryItems(lib).map(itemKey);
+    mandatory.forEach((k) => own.delete(k));
+    const picked = new Map();
+    const queue = [...own.keys(), ...project.uses, ...mandatory];
+    while (queue.length) {
+      const key = queue.shift();
+      const it = own.get(key) || common.get(key);
+      if (!it || picked.has(key)) continue;
+      picked.set(key, Object.assign({}, it, own.has(key) ? { _project: project.id, _replaces: common.has(key) } : {}));
+      queue.push(...itemDeps(it));
+    }
+    const guardrails = guardrailHooks(lib).map((h) => h.id);
+    picked.forEach((it) => {
+      // Handoffs to agents the project does not use would be dead links; unknown ones stay so lint reports them
+      if (it.type === 'agent') it.handoffs = arr(it.handoffs).filter((id) => picked.has('agent:' + id) || !common.has('agent:' + id));
+      if (it.type === 'workflow') it.hooks = uniq([...guardrails, ...arr(it.hooks)]);
+    });
+    const config = Object.assign({}, lib.config);
+    config.workspace = [config.workspace, project.name].filter(Boolean).join(' · ');
+    if (project.description) config.description = project.description;
+    return { config, items: sortItems(Array.from(picked.values())) };
+  }
+  /** Problems of one project. Those of the common items it uses are reported by lint(lib). */
+  function lintProject(lib, project) {
+    const issues = [];
+    const add = (level, msg) => issues.push({ level, type: 'project', id: project.id, name: project.name, msg });
+    if (!PROJECT_ID_RE.test(project.id)) add('error', 'The folder name must be lowercase with hyphens.');
+    if (project.problem) { add('error', project.problem); return issues; }
+    if (!project.owners.length) add('warn', 'No owners: say who maintains the project.');
+    project.targets.forEach((t) => { if (!EXPORTERS[t]) add('error', `Unknown target: ${t} (${Object.keys(EXPORTERS).join(', ')})`); });
+    const common = new Map((lib.items || []).map((i) => [itemKey(i), i]));
+    const mandatory = new Set(mandatoryItems(lib).map(itemKey));
+    project.uses.forEach((k) => {
+      const it = common.get(k);
+      if (!it) add('error', `«uses» names an item that is not in the common library: ${k} (write it as type:id)`);
+      else if (it.status === 'deprecated') add('warn', `Uses a deprecated item that is not exported: ${k}`);
+    });
+    project.items.forEach((i) => {
+      const k = itemKey(i);
+      if (mandatory.has(k)) add('error', `${k} is mandatory in the common library and cannot be replaced.`);
+      else if (common.has(k) && i.type !== 'knowledge') add('warn', `Replaces the common ${k}: it will stop receiving its improvements. Prefer replacing knowledge, or use another id.`);
+    });
+    const known = new Set(lint(lib).map((i) => itemKey(i) + i.msg));
+    const view = projectLib(lib, project);
+    const own = new Set(view.items.filter((i) => i._project).map(itemKey));
+    lint(view).forEach((i) => { if (own.has(itemKey(i)) || (i.level === 'error' && !known.has(itemKey(i) + i.msg))) issues.push(i); });
+    return issues;
+  }
+
   function newItem(type, partial, opts) {
     const base = { type, id: '', name: '', description: '', body: '', status: 'draft', version: '1.0.0', updated: today() };
     const it = normalizeItem(Object.assign(base, partial || {}));
@@ -2394,6 +2486,7 @@
     RESOURCE_MAX_BYTES, isBinary, b64ToBytes, bytesToB64, contentFromBytes, contentToData, contentSize, isExecutable, skillResources,
     FILE_LIMITS, IGNORED_DIRS, isTextFile, ATTACH_LIMITS, mimeOf, isVisionImage, fmtBytes, attachment, limitAttachments, anthropicContent, openaiContent, isIgnoredPath, globToRegex, safePattern, matchPaths, limitFiles, formatFiles, fileValue, isFileValue, inputText, referencedNames, contextPatterns,
     lint, validateWorkflow,
+    PROJECT_ID_RE, projectFromFiles, projectLib, lintProject, mandatoryItems, itemDeps,
     workflowRunbook, agentsMd, mermaid, m365Package, m365Instructions, agentBuilderGuide,
     exportCopilot, exportClaude, exportCursor, exportM365, exportGeneric, exportTargets
   };

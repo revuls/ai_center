@@ -286,6 +286,27 @@ Runs a workflow, or evaluates or improves a skill, at fixed times on this comput
 - **Agents with tools** can edit files and run commands in `cwd` with nobody watching. Point it at a separate checkout when in doubt.
 - Results: `runs/schedules/<id>/`, with `history.jsonl` and one folder per run.
 
+## 👥 Project · `projects/<id>/project.json`
+
+What one squad uses. `projects/` sits next to `library/`, and each project can hold the same folders as the library (`agents/`, `skills/`, `knowledge/`…) with its own pieces.
+
+```json
+{
+  "name": "Payments", "description": "…", "area": "Operations", "owners": ["Payments squad"],
+  "uses": ["workflow:bugfix", "agent:architect"],
+  "targets": ["copilot"]
+}
+```
+
+- **uses**: common items, as `type:id`. The ones they need (agents, prompts, skills, knowledge, MCP servers and hooks) come along. Handoffs do not: a handoff to an agent the project does not use is left out.
+- **Own pieces** are always included. With the same type and id as a common item, the project's version wins **also inside the common agents and workflows**: a `knowledge/glossary.md` in the project is the glossary every agent reads there.
+- **Mandatory**: global instructions and stable hooks tagged `guardrail` are in every project, and the hooks apply to all its workflows. They cannot be replaced (`lint` reports an error and the common one is used).
+- Replace knowledge freely. Replacing other types gives a warning, because that piece stops receiving the common improvements.
+- **targets**: default targets of `export`: `copilot`, `m365`, `claude`, `cursor`, `generic`.
+- **area** and **owners** are informative.
+- `--project <id>` works in `list`, `lint`, `export`, `runbook`, `run`, `resume` and `new`; other commands refuse it. `lint` without it checks the common library and every project.
+- A run remembers its project, so `resume` does not need the flag.
+
 ## Resuming a run
 
 A run launched by the CLI or a schedule that stops at a human review keeps the exact point in `run.json` (`state`, `pending`, `settings`). `pending.json` marks the folder as waiting.
