@@ -20,7 +20,7 @@ function sandbox({ delay = 0 } = {}) {
     edges: [['s', 'a'], ['a', 'h'], ['h', 'b', 'approved'], ['h', 'a', 'changes'], ['b', 'h2'], ['h2', 'e']].map(([from, to, label], i) => ({ id: 'x' + i, from, to, label })) }));
   // Fake AI: records its folder and model; fails while the file «fail» exists
   write('bin/claude', `#!${process.execPath}\nconst fs = require('fs');\nfs.appendFileSync(${JSON.stringify(path.join(root, 'calls.log'))}, JSON.stringify({ cwd: process.cwd(), model: process.argv[process.argv.indexOf('--model') + 1], changes: process.argv.join(' ').includes('Shorter') || fs.readFileSync(0, 'utf8').includes('Shorter') }) + '\\n');\nif (fs.existsSync(${JSON.stringify(path.join(root, 'fail'))})) { console.error('rate limit'); process.exit(1); }\nsetTimeout(() => console.log(JSON.stringify({ type: 'result', result: 'ok' })), ${delay});\n`, 0o755);
-  const env = Object.assign({}, process.env, { PATH: path.join(root, 'bin') + path.delimiter + process.env.PATH, AIC_SCHEDULER: 'none', AIC_NO_NOTIFY: '1' });
+  const env = Object.assign({}, process.env, { AIC_CLAUDE_BIN: path.join(root, 'bin/claude'), AIC_SCHEDULER: 'none', AIC_NO_NOTIFY: '1' });
   const base = ['--lib', path.join(root, 'library'), '--runs', path.join(root, 'runs')];
   const cli = (...a) => { const r = spawnSync(process.execPath, [CLI, ...a, ...base], { env, encoding: 'utf8', timeout: 60000, input: '' }); return { code: r.status, out: r.stdout + r.stderr }; };
   const start = () => { const r = cli('run', 'two', '--input', 'topic=x', '--provider', 'claude-code', '--model', 'haiku', '--cwd', path.join(root, 'work')); assert.equal(r.code, 2, r.out); return path.join(root, 'runs', fs.readdirSync(path.join(root, 'runs')).find((d) => d.endsWith('-two'))); };
