@@ -7,7 +7,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { checkDelivery, checkDesign, checkEnvelope, checkFigures, checkFiles, checkFlow } from '../projects/ai-consulting-os/scripts/validate-contract.mjs';
-import { finalReport, readDeliverables } from '../projects/ai-consulting-os/scripts/final-report.mjs';
+import { finalReport, isEnglish, readDeliverables } from '../projects/ai-consulting-os/scripts/final-report.mjs';
 import { toBpmn } from '../projects/ai-consulting-os/skills/bpmn-generation/scripts/to-bpmn.mjs';
 
 const DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '../projects/ai-consulting-os');
@@ -259,8 +259,10 @@ test('the final report gathers the deliverables without hiding bad results', () 
     assert.match(part('initiatives'), /not calculable<\/span> No cash benefit/);
     assert.equal(part('annex').split('<b>GAP-01</b>').length, 3, 'the repeated question once, the different one apart');
     assert.ok(!/undefined|\[object|NaN/.test(en));
-    const es = finalReport(readDeliverables(dir), { lang: 'es', problems: { 'roadmap/roadmap.json': ['no summary'] } });
-    assert.match(part('glance', es), /rechazar<[^]*meta incumplida<[^]*WF-06<\/td>[^]*con errores de forma/); assert.match(part('annex', es), /no summary/);
+    const broken = finalReport(readDeliverables(dir), { problems: { 'roadmap/roadmap.json': ['no summary'] } });
+    assert.match(part('glance', broken), /WF-06<\/td>[^]*with errors of form/); assert.match(part('annex', broken), /no summary/);
+    assert.ok(isEnglish({ summary: 'The pilot is not accepted: three invoices were matched to the wrong order.' }));
+    assert.ok(!isEnglish({ summary: 'El piloto no se acepta: tres facturas se emparejaron con un pedido que no era el suyo.', missing: q('¿Quién firma los pagos?') }));
     put('other.json', 'wf-01-client-onboarding', {}, { client_id: 'other' });
     assert.throws(() => readDeliverables(dir), /mixes clients/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }

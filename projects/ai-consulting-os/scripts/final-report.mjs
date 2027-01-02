@@ -1,47 +1,24 @@
 #!/usr/bin/env node
 // Gathers the deliverables of one client in a single HTML report, without AI: it copies what the files say and never fills gaps.
-// node final-report.mjs <client folder> [out.html] [--lang en|es]
+// The report is in English: the texts come from the files, so the workflows must run with English as output language.
+// node final-report.mjs <client folder> [out.html]
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { checkFiles } from './validate-contract.mjs';
 
-const TEXT = {
-  en: {
-    title: 'Final report', draft: 'Draft to review. It gathers the files of AI Consulting OS as they are and does not record who approved each one: confirm it before sharing.',
-    confidential: 'Contains information marked as confidential.', generated: 'Generated on', glance: 'At a glance', stage: 'Stage', state: 'State', done: 'Included', missing: 'Not done yet', invalid: 'Included, with errors of form (see the annex)',
-    client: 'Client and objectives', today: 'How the work is done today', opps: 'Opportunities', design: 'Solutions and risks', roadmap: 'Roadmap', inis: 'Initiatives', improve: 'What goes on', annex: 'Annex',
-    objective: 'Objective', baseline: 'Today', target: 'Target', owner: 'Owner', problems: 'Problems', problem: 'Problem', affects: 'Affects', process: 'Process', processes: 'Processes found', outcome: 'Result', basis: 'Certainty', task: 'Task', role: 'Role', system: 'System', volume: 'Volume', time: 'Hours per period',
-    waits: 'Waits', after: 'After', waitsFor: 'Waits for', howLong: 'How long', exceptions: 'Exceptions', when: 'When', then: 'What is done', bottlenecks: 'Bottlenecks', effect: 'Effect', cause: 'Possible cause', capacity: 'Load by role', needed: 'Hours needed', available: 'Hours available', load: 'Load',
-    order: 'Order', opportunity: 'Opportunity', type: 'Type', proposal: 'Proposal', first: 'First step', chosen: 'Chosen option', options: 'Other options considered', control: 'What people control', decides: 'decides', fails: 'If it fails', pilot: 'Pilot', stopIf: 'Stop if', successIf: 'It works if', riskVerdict: 'Risk verdict', accepts: 'Accepts the risks', specialist: 'Questions for a specialist',
-    risk: 'Risk', level: 'Level', controlAction: 'Control', whenControl: 'When', wave: 'Wave', goal: 'Goal', decision: 'Decision', conditions: 'Conditions to start', dependsOn: 'Depends on', size: 'Size', leftOut: 'Left out', initiative: 'Initiative', verdict: 'Pilot', value: 'Measured result', next: 'Next step',
-    plan: 'Plan', step: 'Step', phase: 'Phase', approval: 'Approves', doneWhen: 'Done when', dates: 'Dates', wayBack: 'Way back', kpis: 'KPIs', kpi: 'KPI', tests: 'Acceptance tests', test: 'Test', severity: 'Severity', expected: 'Expected', observed: 'Observed', result: 'Result', added: 'Added after the pilot: not agreed beforehand', toSolve: 'To solve',
-    measured: 'Value measured', before: 'Before', afterCol: 'After', change: 'Change', causes: 'Other possible causes', benefit: 'Benefit', quantity: 'Quantity', money: 'Money per year (client currency)', cost: 'Cost', amount: 'Amount (client currency)', return: 'Return', costsComplete: 'Costs complete', roi: 'Return on investment, first year', payback: 'Payback (months)', tco: 'Cost of ownership, 3 years', net: 'Net result, first year',
-    reason: 'Reason', signals: 'New problems to study', signal: 'Problem', goes: 'Goes to', questions: 'Open questions', questionsNote: 'Taken from all the files. A later stage may already have answered some of them.', question: 'Question', ask: 'Ask', blocking: 'Blocks', files: 'Files used', file: 'File', errors: 'Errors of form', sources: 'Sources', source: 'Source', kindCol: 'Type', date: 'Date', certainty: 'How to read the certainty: «fact» is in a document or record, or two independent sources agree; «reported» is what one person says; «hypothesis» is deduced by the AI and must be asked. The literal quotes are in the JSON files.',
-    levels: 'Level = likelihood × impact, from 1 to 9. Risks of level 6 or more, or that must be controlled before the pilot, are listed; the rest are in risk-assessment.json.', rest: 'more risks in the file', none: 'None', noValue: 'Not measured', noPilot: 'Not evaluated', period: 'Period', contents: 'Contents', unmet: 'target not met',
-  },
-  es: {
-    title: 'Informe final', draft: 'Borrador para revisar. Reúne los archivos de AI Consulting OS tal como están y no registra quién aprobó cada uno: confírmalo antes de compartirlo.',
-    confidential: 'Contiene información marcada como confidencial.', generated: 'Generado el', glance: 'De un vistazo', stage: 'Etapa', state: 'Estado', done: 'Incluida', missing: 'Sin hacer', invalid: 'Incluida, con errores de forma (ver el anexo)',
-    client: 'Cliente y objetivos', today: 'Cómo se trabaja hoy', opps: 'Oportunidades', design: 'Soluciones y riesgos', roadmap: 'Hoja de ruta', inis: 'Iniciativas', improve: 'Qué sigue adelante', annex: 'Anexo',
-    objective: 'Objetivo', baseline: 'Hoy', target: 'Meta', owner: 'Responsable', problems: 'Problemas', problem: 'Problema', affects: 'Afecta a', process: 'Proceso', processes: 'Procesos encontrados', outcome: 'Resultado', basis: 'Certeza', task: 'Tarea', role: 'Rol', system: 'Sistema', volume: 'Volumen', time: 'Horas por periodo',
-    waits: 'Esperas', after: 'Después de', waitsFor: 'Espera a', howLong: 'Cuánto', exceptions: 'Excepciones', when: 'Cuándo', then: 'Qué se hace', bottlenecks: 'Cuellos de botella', effect: 'Efecto', cause: 'Causa posible', capacity: 'Carga por rol', needed: 'Horas necesarias', available: 'Horas disponibles', load: 'Carga',
-    order: 'Orden', opportunity: 'Oportunidad', type: 'Tipo', proposal: 'Propuesta', first: 'Primer paso', chosen: 'Opción elegida', options: 'Otras opciones estudiadas', control: 'Qué controlan las personas', decides: 'decide', fails: 'Si falla', pilot: 'Piloto', stopIf: 'Parar si', successIf: 'Funciona si', riskVerdict: 'Veredicto de riesgos', accepts: 'Acepta los riesgos', specialist: 'Preguntas para un especialista',
-    risk: 'Riesgo', level: 'Nivel', controlAction: 'Control', whenControl: 'Cuándo', wave: 'Oleada', goal: 'Objetivo', decision: 'Decisión', conditions: 'Condiciones para empezar', dependsOn: 'Depende de', size: 'Tamaño', leftOut: 'Se queda fuera', initiative: 'Iniciativa', verdict: 'Piloto', value: 'Resultado medido', next: 'Siguiente paso',
-    plan: 'Plan', step: 'Paso', phase: 'Fase', approval: 'Autoriza', doneWhen: 'Terminado cuando', dates: 'Fechas', wayBack: 'Vuelta atrás', kpis: 'Indicadores', kpi: 'Indicador', tests: 'Pruebas de aceptación', test: 'Prueba', severity: 'Gravedad', expected: 'Esperado', observed: 'Observado', result: 'Resultado', added: 'Añadida después del piloto: no estaba acordada', toSolve: 'Por resolver',
-    measured: 'Valor medido', before: 'Antes', afterCol: 'Después', change: 'Cambio', causes: 'Otras causas posibles', benefit: 'Beneficio', quantity: 'Cantidad', money: 'Dinero al año (moneda del cliente)', cost: 'Coste', amount: 'Importe (moneda del cliente)', return: 'Retorno', costsComplete: 'Costes completos', roi: 'Retorno de la inversión, primer año', payback: 'Recuperación (meses)', tco: 'Coste total, 3 años', net: 'Resultado neto, primer año',
-    reason: 'Motivo', signals: 'Problemas nuevos que estudiar', signal: 'Problema', goes: 'Va a', questions: 'Preguntas abiertas', questionsNote: 'Recogidas de todos los archivos. Puede que una etapa posterior ya haya respondido alguna.', question: 'Pregunta', ask: 'Preguntar a', blocking: 'Bloquea', files: 'Archivos usados', file: 'Archivo', errors: 'Errores de forma', sources: 'Fuentes', source: 'Fuente', kindCol: 'Tipo', date: 'Fecha', certainty: 'Cómo leer la certeza: «hecho» está en un documento o registro, o coinciden dos fuentes independientes; «lo dice una persona» hay que contrastarlo; «hipótesis» lo deduce la IA y hay que preguntarlo. Las citas literales están en los archivos JSON.',
-    levels: 'Nivel = probabilidad × impacto, de 1 a 9. Aparecen los riesgos de nivel 6 o más y los que hay que controlar antes del piloto; los demás están en risk-assessment.json.', rest: 'riesgos más en el archivo', none: 'Ninguno', noValue: 'Sin medir', noPilot: 'Sin evaluar', period: 'Periodo', contents: 'Contenido', unmet: 'meta incumplida',
-  },
-};
-// Closed values of the contract. In English the value itself is readable once the underscores are gone
-const ES = {
-  fact: 'hecho', reported: 'lo dice una persona', hypothesis: 'hipótesis', yes: 'sí', no: 'no', unknown: 'sin confirmar', process_change: 'cambio de proceso', automation: 'automatización', integration: 'integración', ai: 'IA', no_new_technology: 'sin tecnología nueva',
-  candidate: 'candidata', measure_first: 'medir antes', review_risk_first: 'revisar antes el riesgo', later: 'más adelante', can_start: 'puede empezar', start_with_conditions: 'empezar con condiciones', do_not_start: 'no empezar',
-  before_pilot: 'antes del piloto', during_pilot: 'durante el piloto', small: 'pequeña', medium: 'mediana', large: 'grande', prepare: 'preparar', build: 'construir', pilot: 'piloto', decide: 'decidir', extend: 'ampliar', blocking: 'imprescindible', minor: 'menor', pass: 'pasa', fail: 'falla', not_tested: 'sin probar',
-  accept: 'aceptar', accept_with_conditions: 'aceptar con condiciones', not_enough_evidence: 'faltan pruebas', reject: 'rechazar', improved: 'mejora', worse: 'empeora', no_clear_change: 'sin cambio claro', not_comparable: 'no comparable', agreed: 'acordada', proposed: 'propuesta', none: 'sin meta', not_agreed: 'meta sin acordar', no_target: 'sin meta',
-  capacity: 'capacidad', cash: 'dinero', quality: 'calidad', once: 'una vez', yearly: 'al año', calculated: 'calculado', not_calculable: 'no calculable', stop: 'parar', adjust: 'ajustar', measure_more: 'medir más', keep: 'mantener', result: 'resultado', process: 'proceso', guardrail: 'límite', partial: 'quedan preguntas', complete: 'completo', blocked: 'bloqueado',
-  new_problem: 'problema nuevo', side_effect: 'efecto secundario', drift: 'desviación', document: 'documento', interview: 'entrevista', request: 'petición', measurement: 'medición', month: 'mes', week: 'semana', day: 'día', year: 'año',
+const t = {
+  title: 'Final report', draft: 'Draft to review. It gathers the files of AI Consulting OS as they are and does not record who approved each one: confirm it before sharing.',
+  confidential: 'Contains information marked as confidential.', generated: 'Generated on', glance: 'At a glance', stage: 'Stage', state: 'State', done: 'Included', missing: 'Not done yet', invalid: 'Included, with errors of form (see the annex)',
+  client: 'Client and objectives', today: 'How the work is done today', opps: 'Opportunities', design: 'Solutions and risks', roadmap: 'Roadmap', inis: 'Initiatives', improve: 'What goes on', annex: 'Annex',
+  objective: 'Objective', baseline: 'Today', target: 'Target', owner: 'Owner', problems: 'Problems', problem: 'Problem', affects: 'Affects', process: 'Process', processes: 'Processes found', outcome: 'Result', basis: 'Certainty', task: 'Task', role: 'Role', system: 'System', volume: 'Volume', time: 'Hours per period',
+  waits: 'Waits', after: 'After', waitsFor: 'Waits for', howLong: 'How long', exceptions: 'Exceptions', when: 'When', then: 'What is done', bottlenecks: 'Bottlenecks', effect: 'Effect', cause: 'Possible cause', capacity: 'Load by role', needed: 'Hours needed', available: 'Hours available', load: 'Load',
+  order: 'Order', opportunity: 'Opportunity', type: 'Type', proposal: 'Proposal', first: 'First step', chosen: 'Chosen option', options: 'Other options considered', control: 'What people control', decides: 'decides', fails: 'If it fails', pilot: 'Pilot', stopIf: 'Stop if', successIf: 'It works if', riskVerdict: 'Risk verdict', accepts: 'Accepts the risks', specialist: 'Questions for a specialist',
+  risk: 'Risk', level: 'Level', controlAction: 'Control', whenControl: 'When', wave: 'Wave', goal: 'Goal', decision: 'Decision', conditions: 'Conditions to start', dependsOn: 'Depends on', size: 'Size', leftOut: 'Left out', initiative: 'Initiative', verdict: 'Pilot', value: 'Measured result', next: 'Next step',
+  plan: 'Plan', step: 'Step', phase: 'Phase', approval: 'Approves', doneWhen: 'Done when', dates: 'Dates', wayBack: 'Way back', kpis: 'KPIs', kpi: 'KPI', tests: 'Acceptance tests', test: 'Test', severity: 'Severity', expected: 'Expected', observed: 'Observed', result: 'Result', added: 'Added after the pilot: not agreed beforehand', toSolve: 'To solve',
+  measured: 'Value measured', before: 'Before', afterCol: 'After', change: 'Change', causes: 'Other possible causes', benefit: 'Benefit', quantity: 'Quantity', money: 'Money per year (client currency)', cost: 'Cost', amount: 'Amount (client currency)', return: 'Return', costsComplete: 'Costs complete', roi: 'Return on investment, first year', payback: 'Payback (months)', tco: 'Cost of ownership, 3 years', net: 'Net result, first year',
+  reason: 'Reason', signals: 'New problems to study', signal: 'Problem', goes: 'Goes to', questions: 'Open questions', questionsNote: 'Taken from all the files. A later stage may already have answered some of them.', question: 'Question', ask: 'Ask', blocking: 'Blocks', files: 'Files used', file: 'File', errors: 'Errors of form', sources: 'Sources', source: 'Source', kindCol: 'Type', date: 'Date', certainty: 'How to read the certainty: «fact» is in a document or record, or two independent sources agree; «reported» is what one person says; «hypothesis» is deduced by the AI and must be asked. The literal quotes are in the JSON files.',
+  levels: 'Level = likelihood × impact, from 1 to 9. Risks of level 6 or more, or that must be controlled before the pilot, are listed; the rest are in risk-assessment.json.', rest: 'more risks in the file', none: 'None', noValue: 'Not measured', noPilot: 'Not evaluated', period: 'Period', contents: 'Contents', unmet: 'target not met',
 };
 const STAGES = [['WF-01', 'client'], ['WF-02', 'today'], ['WF-03', 'today'], ['WF-04', 'opps'], ['WF-05', 'design'], ['WF-06', 'roadmap'], ['WF-07', 'plan'], ['WF-08', 'tests'], ['WF-09', 'measured'], ['WF-10', 'improve']];
 
@@ -49,6 +26,14 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 const list = (v) => (Array.isArray(v) ? v.filter((x) => x !== null && x !== undefined) : []);
 const words = (s) => new Set(String(s).toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []);
 const alike = (a, b) => { const x = words(a); const y = words(b); const both = [...x].filter((w) => y.has(w)).length; return both >= 0.5 * Math.max(1, Math.min(x.size, y.size)); };
+
+// Compares the frequent words of the summary and the open questions. Too little text counts as English
+export function isEnglish(env) {
+  const text = [env.summary, ...list(env.missing).map((q) => q.question)].join(' ').toLowerCase().match(/\p{L}+/gu) || [];
+  const count = (set) => text.filter((w) => set.has(w)).length;
+  return text.length < 8 || count(ENGLISH) >= text.length * 0.12;
+}
+const ENGLISH = new Set('the of and to is are was were in on for by with not no it its that this be has have from which who what how does do or as at an before after only'.split(' '));
 
 export function readDeliverables(dir) {
   const files = []; const unread = [];
@@ -68,10 +53,9 @@ export function readDeliverables(dir) {
   return { client: clients[0], files, unread };
 }
 
-export function finalReport({ client, files, unread = [] }, { lang = 'en', date = new Date(), problems = {} } = {}) {
-  const t = TEXT[lang]; if (!t) throw new Error('Language not available: ' + lang);
-  const label = (v) => esc(v === null || v === undefined || v === '' ? '—' : (lang === 'es' && Object.hasOwn(ES, v) ? ES[v] : String(v).replace(/_/g, ' ')));
-  const num = (v) => v.toLocaleString(lang === 'es' ? 'es-ES' : 'en-GB');
+export function finalReport({ client, files, unread = [] }, { date = new Date(), problems = {} } = {}) {
+  const label = (v) => esc(v === null || v === undefined || v === '' ? '—' : String(v).replace(/_/g, ' '));
+  const num = (v) => v.toLocaleString('en-GB');
   const val = (v) => {
     if (v === null || v === undefined || v === '') return '—';
     if (typeof v === 'number') return num(v);
@@ -205,9 +189,9 @@ export function finalReport({ client, files, unread = [] }, { lang = 'en', date 
   })) : '') + table([t.stage, '', t.state], STAGES.map(([wf, key]) => { const own = files.filter((f) => f.wf === wf); return [wf, esc(t[key]), own.length ? (own.some((f) => broken.includes(f)) ? esc(t.invalid) : esc(t.done)) : `<span class="soft">${esc(t.missing)}</span>`]; }));
   sections.unshift({ id: 'glance', title: t.glance, html: glance });
   const secret = files.some((f) => list(f.env.sources).some((s) => s.classification === 'confidential'));
-  const day = date.toLocaleDateString(lang === 'es' ? 'es-ES' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+  const day = date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
   return `<!DOCTYPE html>
-<html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(t.title)} · ${esc(client)}</title><style>${CSS}</style></head><body>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(t.title)} · ${esc(client)}</title><style>${CSS}</style></head><body>
 <header><p class="soft">AI Consulting OS</p><h1>${esc(t.title)} · ${esc(client)}</h1><p class="soft">${esc(t.generated)} ${esc(day)}</p><p class="notice">${esc(t.draft)}${secret ? ' <b>' + esc(t.confidential) + '</b>' : ''}</p></header>
 <nav aria-label="${esc(t.contents)}"><ol>${sections.map((s) => `<li><a href="#${s.id}">${esc(s.title)}</a></li>`).join('')}</ol></nav>
 <main>${sections.map((s) => `<section id="${s.id}"><h2>${esc(s.title)}</h2>${s.html}</section>`).join('\n')}</main></body></html>
@@ -222,16 +206,17 @@ dl{display:grid;grid-template-columns:170px minmax(0,1fr);gap:7px 16px;margin:8p
 @media(max-width:640px){dl{grid-template-columns:1fr;gap:2px}dd{margin-bottom:8px}nav ol{columns:1}}@page{size:A4;margin:16mm 14mm}@media print{body{padding:0;max-width:none;font-size:10.5pt}h2{break-before:page;margin-top:0}#glance h2{break-before:auto;margin-top:28px}h3,h4{break-after:avoid}tr{break-inside:avoid}table{font-size:8.5pt}th,td{padding:3px 6px}td,td:first-child{min-width:0}.scroll{overflow:visible}.tag,th,.notice{print-color-adjust:exact;-webkit-print-color-adjust:exact}.tag{white-space:normal}}`;
 
 if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
-  const args = process.argv.slice(2); const i = args.indexOf('--lang'); const lang = i < 0 ? 'en' : args.splice(i, 2)[1];
-  const [dir, out] = args;
-  if (!dir || !fs.existsSync(dir) || !TEXT[lang]) { console.error('Usage: node final-report.mjs <client folder> [out.html] [--lang en|es]'); process.exit(2); }
+  const [dir, out] = process.argv.slice(2);
+  if (!dir || !fs.existsSync(dir) || String(out).startsWith('--')) { console.error('Usage: node final-report.mjs <client folder> [out.html]'); process.exit(2); }
   try {
     const found = readDeliverables(dir);
     const problems = Object.fromEntries(checkFiles([dir]).map((r) => [path.relative(dir, r.file).split(path.sep).join('/'), r.problems]));
     const target = out || path.join(dir, 'final-report.html');
-    fs.writeFileSync(target, finalReport(found, { lang, problems }));
+    fs.writeFileSync(target, finalReport(found, { problems }));
     const bad = Object.entries(problems).filter(([, p]) => p.length);
+    const other = found.files.filter((f) => !isEnglish(f.env)).map((f) => f.file);
     console.log(`✔ ${target} · ${found.files.length} files`);
     if (bad.length || found.unread.length) console.log(`⚠ ${bad.length + found.unread.length} files with errors: they are listed in the annex`);
+    if (other.length) console.log('⚠ Not in English, so the report mixes languages. Run their workflows again with English as output language:\n  ' + other.join('\n  '));
   } catch (e) { console.error('✖ ' + e.message); process.exit(1); }
 }

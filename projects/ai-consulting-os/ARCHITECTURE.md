@@ -99,7 +99,7 @@ flowchart LR
 | `T-VALIDATE` | `scripts/validate-contract.mjs` | Envelopes → list of problems | Read | None: the engine runs it in WF-04 to WF-10, a person in the others | Checks form and references, not whether a quote is true |
 | `T-FIGURES` | `validate-contract.mjs`, same command | `data.time`, `capacity`, `opportunities`, `solutions`, `changes`, `risk_register`, `verdicts`, `initiatives`, `plan`, `kpis`, `tests`, `acceptance`, `measured`, `value`, `decisions` → wrong calculations and rules | Read | None: the engine runs it in WF-04 to WF-10 | It repeats the operations; it does not know if the inputs are true |
 | `T-BPMN` | `bpmn-generation/scripts/to-bpmn.mjs` | `data.flow` → BPMN 2.0 | Writes one local file | None: a person runs it | Refuses incorrect flows |
-| `T-REPORT` | `scripts/final-report.mjs` | All the envelopes of a client → one HTML report, in English or Spanish | Writes one local file | None: a person runs it | Copies without AI. Does not know who approved each file, refuses mixed clients, and lists files with errors |
+| `T-REPORT` | `scripts/final-report.mjs` | All the envelopes of a client → one HTML report in English | Writes one local file | None: a person runs it | Copies without AI. Does not know who approved each file, refuses mixed clients, and points out files with errors or not in English |
 
 No agent needs tools to write, run commands, browse or reach client systems. With `--read-only` the engine denies editing and commands to the agents, and still runs the checks written in the workflow; without it, the CLI allows them. A later tool that acts on systems, people, money or third parties needs its row here and a human review just before.
 
