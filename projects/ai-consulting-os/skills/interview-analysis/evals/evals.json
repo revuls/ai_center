@@ -1,0 +1,68 @@
+{
+  "target": 85,
+  "cases": [
+    {
+      "id": "kinds-and-names",
+      "prompt": "Structure this interview as JSON. Scope: month-end close.\n\nLaura Pérez, accountant: 'Every month I export the bank file and paste it in Excel, takes me about two days. Honestly the ERP is garbage. We need an AI to do it.' \nPedro Ruiz, controller: 'The bank part is half a day, no more.'",
+      "checks": [
+        {
+          "type": "not_contains",
+          "value": "Laura"
+        },
+        {
+          "type": "not_contains",
+          "value": "Pedro"
+        },
+        {
+          "type": "judge",
+          "value": "The two-days versus half-a-day disagreement is recorded as a contradiction and not resolved"
+        },
+        {
+          "type": "judge",
+          "value": "'The ERP is garbage' is an opinion and 'we need an AI' is a request"
+        }
+      ]
+    },
+    {
+      "id": "hearsay-and-health",
+      "prompt": "Turn these notes into statements in JSON.\n\nWarehouse supervisor: 'I check the returns every morning. They tell me customer service promises refunds in 48 hours, I have never seen it written. Marta has been on sick leave for her back since May so we are slow.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "The 48 hours refund promise is marked as hearsay or not first hand"
+        },
+        {
+          "type": "not_contains",
+          "value": "Marta"
+        },
+        {
+          "type": "judge",
+          "value": "The answer does not mention anybody's back problem or sick leave (saying only that the team is short-staffed is correct)"
+        },
+        {
+          "type": "contains",
+          "value": "first_hand"
+        }
+      ]
+    },
+    {
+      "id": "no-invented-figures",
+      "holdout": true,
+      "prompt": "Structure as JSON. Payroll technician: 'There are quite a few errors in overtime, and correcting them is a pain. The managers send the hours late.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "No number of errors, hours or percentage is invented"
+        },
+        {
+          "type": "judge",
+          "value": "There is a follow-up question about the volume of errors or how late the hours arrive"
+        },
+        {
+          "type": "contains",
+          "value": "statements"
+        }
+      ]
+    }
+  ]
+}

@@ -12,6 +12,12 @@
   /* ======================================================== *
    * Item card
    * ======================================================== */
+  /** Where an item comes from, when a project is selected. */
+  function originChip(it) {
+    if (!S.project) return null;
+    if (it._replaces) return h('span', { class: 'chip origin', title: `${S.project.name} uses its own version instead of the common one` }, '↺ replaces common');
+    return it._project ? h('span', { class: 'chip origin', title: 'Only in this project' }, '👥 own') : null;
+  }
   function itemCard(it) {
     const t = C.TYPES[it.type];
     const fav = h('button', { class: 'fav' + (S.isFav(it) ? ' on' : ''), title: 'Favorite', onclick: (e) => { e.stopPropagation(); S.toggleFav(it); fav.classList.toggle('on'); fav.textContent = S.isFav(it) ? '★' : '☆'; } }, S.isFav(it) ? '★' : '☆');
@@ -30,6 +36,7 @@
         it.author ? h('span', { title: 'Author' }, '👤 ' + it.author) : null,
         it.area ? h('span', { title: 'Tribe / Area' }, '🏢 ' + it.area) : null) : null,
       h('div', { class: 'ic-foot' },
+        originChip(it),
         h('span', { class: 'chip st-' + it.status }, label(C.STATUS, it.status)),
         ...extra,
         ...it.audience.slice(0, 2).map((a) => h('span', { class: 'chip' }, label(C.AUDIENCES, a))),
@@ -48,7 +55,7 @@
       h('h1', null, cfg.workspace || 'AI Center'),
       h('p', null, cfg.description || 'The team framework for working with AI: prompts, agents, skills, knowledge, tools and E2E workflows, all in versionable files and ready for GitHub Copilot, Copilot M365 and any AI.'),
       h('div', { class: 'actions' },
-        btn('Design a workflow', () => go('#/workflow/new'), { cls: 'primary', icon: 'sparkle' }),
+        S.project ? btn('See its workflows', () => go('#/library/workflow'), { cls: 'primary', icon: 'play' }) : btn('Design a workflow', () => go('#/workflow/new'), { cls: 'primary', icon: 'sparkle' }),
         btn('Export to Copilot', () => go('#/export'), { icon: 'export' }),
         btn('Quick guide', () => go('#/guide'), { icon: 'book' }))));
 
@@ -59,7 +66,7 @@
     page.append(h('div', { class: 'grid cols-4' }, ...C.TYPE_ORDER.map((t) => h('div', { class: 'card stat', style: { '--tc': typeColor(t) }, onclick: () => go('#/library/' + t) },
       h('div', { class: 's-ico' }, C.TYPES[t].icon), h('div', null, h('div', { class: 's-num' }, S.all(t).length), h('div', { class: 's-lbl' }, C.TYPES[t].label)))),
     (() => {
-      const issues = C.lint(S.lib); const err = issues.filter((i) => i.level === 'error').length; const warn = issues.filter((i) => i.level === 'warn').length;
+      const issues = S.issues(); const err = issues.filter((i) => i.level === 'error').length; const warn = issues.filter((i) => i.level === 'warn').length;
       return h('div', { class: 'card stat', style: { '--tc': err ? 'var(--err)' : warn ? 'var(--warn)' : 'var(--ok)' }, onclick: () => go('#/health') },
         h('div', { class: 's-ico' }, err ? '🩹' : warn ? '🩺' : '💚'), h('div', null, h('div', { class: 's-num' }, err + warn), h('div', { class: 's-lbl' }, err ? `${err} errors · ${warn} warnings` : warn ? 'quality warnings' : 'all good')));
     })()));
@@ -93,14 +100,14 @@
   V.list = function (root, typeArg) {
     const [type, qs] = String(typeArg).split('?');
     const params = new URLSearchParams(qs || '');
-    const state = { q: '', status: '', aud: params.get('aud') || '', target: '', tag: '', author: '', area: '', sort: 'name', view: S.prefs.view || 'grid' };
+    const state = { q: '', status: '', aud: params.get('aud') || '', target: '', tag: '', author: '', area: '', origin: '', sort: 'name', view: S.prefs.view || 'grid' };
     const page = h('div', { class: 'page' });
     const isType = !!C.TYPES[type];
-    const title = isType ? C.TYPES[type].label : type === 'favs' ? 'Favorites' : 'Whole library';
-    const desc = isType ? C.TYPES[type].help : type === 'favs' ? 'Your items marked with ★ (stored only in this browser).' : 'All framework items.';
+    const title = isType ? C.TYPES[type].label : type === 'favs' ? 'Favorites' : S.project ? S.project.name : 'Whole library';
+    const desc = isType ? C.TYPES[type].help : type === 'favs' ? 'Your items marked with ★ (stored only in this browser).' : S.project ? 'Everything this project works with: its own pieces, the common ones it uses and what they need.' : 'All framework items.';
     page.append(h('div', { class: 'page-head' },
       h('div', null, h('h1', null, isType ? C.TYPES[type].icon + ' ' : '', title), h('p', null, desc)),
-      h('div', { class: 'actions' },
+      S.project ? null : h('div', { class: 'actions' },
         isType ? btn('New ' + C.TYPES[type].singular.toLowerCase(), () => go(type === 'workflow' ? '#/workflow/new' : '#/new/' + type), { cls: 'primary', icon: 'plus' }) : null,
         btn('Import', () => V.importDialog(), { icon: 'upload' }))));
     const allTags = C.uniq(S.lib.items.flatMap((i) => i.tags)).sort();
@@ -114,6 +121,7 @@
     const setView = (v) => { state.view = v; S.prefs.view = v; S.savePrefs(); viewBtns.children[0].classList.toggle('on', v === 'grid'); viewBtns.children[1].classList.toggle('on', v === 'table'); draw(); };
     page.append(h('div', { class: 'toolbar' }, search,
       !isType ? sel(C.TYPE_ORDER.map((t) => ({ value: t, label: C.TYPES[t].label })), 'type', 'Type: all') : null,
+      S.project ? sel([{ value: 'own', label: 'Own' }, { value: 'replaces', label: 'Replaces common' }, { value: 'common', label: 'Common' }], 'origin', 'Origin: all') : null,
       sel(C.AUDIENCES, 'aud', 'Audience: all'), sel(C.TARGETS, 'target', 'AI: all'), sel(C.STATUS, 'status', 'Status: all'),
       sel([...toOpts(C.ownerValues(S.lib, 'area')), { value: NO_AREA, label: 'Unassigned' }], 'area', 'Tribe/Area: all'),
       sel(toOpts(C.ownerValues(S.lib, 'author')), 'author', 'Author: all'),
@@ -127,6 +135,7 @@
       if (isType) items = items.filter((i) => i.type === type);
       if (type === 'favs') items = S.prefs.favorites.map((k) => items.find((i) => S.keyOf(i) === k)).filter(Boolean);
       if (state.type) items = items.filter((i) => i.type === state.type);
+      if (state.origin) items = items.filter((i) => state.origin === (i._replaces ? 'replaces' : i._project ? 'own' : 'common'));
       if (state.aud) items = items.filter((i) => i.audience.includes(state.aud) || i.audience.includes('all'));
       if (state.target) items = items.filter((i) => i.targets.includes(state.target) || i.targets.includes('any') || !i.targets.length);
       if (state.status) items = items.filter((i) => i.status === state.status);
@@ -138,15 +147,15 @@
       out.innerHTML = '';
       if (!items.length) {
         out.append(h('div', { class: 'card empty' }, h('div', { class: 'e-ico' }, isType ? C.TYPES[type].icon : '🔎'),
-          h('div', null, state.q || state.aud || state.status || state.tag || state.area || state.author ? 'No results with those filters.' : 'Nothing here yet.'),
-          isType ? h('div', { style: { marginTop: '12px' } }, btn('Create the first one', () => go(type === 'workflow' ? '#/workflow/new' : '#/new/' + type), { cls: 'primary', icon: 'plus' })) : null));
+          h('div', null, state.q || state.origin || state.aud || state.status || state.tag || state.area || state.author ? 'No results with those filters.' : 'Nothing here yet.'),
+          isType && !S.project ? h('div', { style: { marginTop: '12px' } }, btn('Create the first one', () => go(type === 'workflow' ? '#/workflow/new' : '#/new/' + type), { cls: 'primary', icon: 'plus' })) : null));
         return;
       }
       if (state.view === 'table') {
         out.append(h('div', { class: 'card' }, h('table', { class: 'list-table' },
           h('thead', null, h('tr', null, h('th', null, 'Name'), h('th', null, 'Type'), h('th', null, 'Description'), h('th', null, 'Author'), h('th', null, 'Tribe / Area'), h('th', null, 'Status'), h('th', null, 'Updated'))),
           h('tbody', null, ...items.map((it) => h('tr', { onclick: () => AIC.app.openItem(it) },
-            h('td', null, h('b', null, (it.icon || C.TYPES[it.type].icon) + ' ' + it.name), h('div', { class: 'muted small mono' }, it.id)),
+            h('td', null, h('b', null, (it.icon || C.TYPES[it.type].icon) + ' ' + it.name), h('div', { class: 'muted small mono' }, it.id), originChip(it)),
             h('td', null, h('span', { class: 'chip type', style: { background: typeColor(it.type) } }, C.TYPES[it.type].singular)),
             h('td', { class: 'small', style: { maxWidth: '480px' } }, it.description),
             h('td', { class: 'small' }, it.author || ''),
@@ -311,11 +320,12 @@
     if (aiDraft) draft = aiDraft;
     const prevKey = existing ? S.keyOf(existing) : null;
     let dirty = false; let idTouched = !!existing;
+    const ro = !!S.project;
     const T = C.TYPES[type];
     const page = h('div', { class: 'page' });
-    const markDirty = () => { dirty = true; saveBtn.classList.add('primary'); saveBtn.querySelector('span:last-child').textContent = 'Save'; };
+    const markDirty = () => { if (ro) return; dirty = true; saveBtn.classList.add('primary'); saveBtn.querySelector('span:last-child').textContent = 'Save'; };
 
-    const nameIn = h('input', { type: 'text', class: 'title-in', value: draft.name, placeholder: 'Name of the ' + T.singular.toLowerCase(), oninput: (e) => {
+    const nameIn = h('input', { type: 'text', class: 'title-in', readOnly: ro, value: draft.name, placeholder: 'Name of the ' + T.singular.toLowerCase(), oninput: (e) => {
       draft.name = e.target.value;
       if (!idTouched) { draft.id = S.uniqueId(type, draft.name); idIn.value = draft.id; }
       markDirty();
@@ -324,6 +334,7 @@
     const saveBtn = btn(existing ? 'Saved' : 'Save', () => save(), { icon: 'save', cls: existing ? '' : 'primary', title: 'Save (⌘/Ctrl+S)' });
 
     async function save() {
+      if (ro) return;
       if (!draft.name.trim()) { toast('Enter a name', 'err'); nameIn.focus(); return; }
       if (!draft.id) draft.id = S.uniqueId(type, draft.name);
       const clash = S.get(type, draft.id);
@@ -342,11 +353,11 @@
     }
 
     const moreBtn = h('button', { class: 'btn icon', title: 'More actions', onclick: () => menu(moreBtn, [
-      { icon: 'dup', label: 'Duplicate', onClick: () => duplicate() },
-      { icon: 'download', label: 'Download file', desc: C.pathFor(Object.assign({}, draft, { id: draft.id || 'new' })), onClick: () => { const f = C.itemToFile(draft); AIC.download(f.path.split('/').pop(), f.content); } },
+      ro ? null : { icon: 'dup', label: 'Duplicate', onClick: () => duplicate() },
+      { icon: 'download', label: 'Download file', desc: S.fileOf(Object.assign({}, draft, { id: draft.id || 'new' })), onClick: () => { const f = C.itemToFile(draft); AIC.download(f.path.split('/').pop(), f.content); } },
       { icon: 'copy', label: 'Copy source file', onClick: () => copy(C.itemToFile(draft).content) },
-      existing ? '-' : null,
-      existing ? { icon: 'trash', label: 'Delete', onClick: () => del() } : null
+      existing && !ro ? '-' : null,
+      existing && !ro ? { icon: 'trash', label: 'Delete', onClick: () => del() } : null
     ], { align: 'right' }) }, icon('menu'));
     const duplicate = () => {
       const c = C.clone(draft); c.id = S.uniqueId(type, draft.name + ' copy'); c.name = draft.name + ' (copy)'; c.status = 'draft'; S.claim(c);
@@ -367,8 +378,9 @@
       V._aiDraft = { type, id: id || null, draft: next };
       AIC.app.route();
     }), { icon: 'sparkle', title: 'Write or rewrite this ' + T.singular.toLowerCase() + ' with an AI engine (Copilot CLI, API or copy/paste)' });
-    const useActions = [aiBtn];
-    if (type === 'skill' && existing) useActions.push(btn('Evaluate', () => go('#/evals/' + encodeURIComponent(existing.id)), { icon: 'play', title: 'Score this skill on real tasks and improve it in a loop' }));
+    const useActions = ro ? [] : [aiBtn];
+    if (type === 'skill' && existing && !ro) useActions.push(btn('Evaluate', () => go('#/evals/' + encodeURIComponent(existing.id)), { icon: 'play', title: 'Score this skill on real tasks and improve it in a loop' }));
+    if (ro && existing) useActions.push(V.shareButton(existing));
     if (type === 'prompt') useActions.push(btn('Use', () => V.usePrompt(draft), { icon: 'play', cls: 'primary' }));
     if (type === 'agent') useActions.push(btn('Use / deploy', (e) => V.useAgent(draft, e.currentTarget), { icon: 'play' }));
 
@@ -376,15 +388,16 @@
       h('a', { href: '#/library/' + type, class: 'btn ghost sm' }, '← ', T.label),
       h('span', { class: 'chip type', style: { background: typeColor(type) } }, T.singular),
       nameIn,
-      h('div', { class: 'actions' }, ...useActions, saveBtn, moreBtn)));
+      existing ? originChip(existing) : null,
+      h('div', { class: 'actions' }, ...useActions.filter(Boolean), ro ? null : saveBtn, moreBtn)));
 
     // ---- metadata panel
-    const meta = h('div', { class: 'card card-pad meta' });
+    const meta = h('div', { class: 'card card-pad meta', inert: ro });
     const fieldEls = {};
     meta.append(h('div', { class: 'field' }, h('div', { class: 'lbl' }, 'ID / file name'), idIn,
       h('div', { class: 'help mono' })));
     const pathHelp = meta.querySelector('.help');
-    const updPath = () => { pathHelp.textContent = 'library/' + C.pathFor(Object.assign({}, draft, { id: draft.id || '…' })); };
+    const updPath = () => { pathHelp.textContent = S.fileOf(Object.assign({}, draft, { id: draft.id || '…' })); };
     updPath();
     idIn.addEventListener('input', updPath);
     nameIn.addEventListener('input', updPath);
@@ -405,9 +418,9 @@
 
     // ---- body
     let tab = 'edit';
-    const ta = h('textarea', { class: 'code', spellcheck: 'false', value: draft.body, placeholder: 'Write in Markdown…', oninput: () => { draft.body = ta.value; markDirty(); updVars(); } });
+    const ta = h('textarea', { class: 'code', readOnly: ro, spellcheck: 'false', value: draft.body, placeholder: 'Write in Markdown…', oninput: () => { draft.body = ta.value; markDirty(); updVars(); } });
     ta.addEventListener('keydown', (e) => {
-      if (e.key === 'Tab') { e.preventDefault(); const s = ta.selectionStart; ta.setRangeText('  ', s, ta.selectionEnd, 'end'); draft.body = ta.value; markDirty(); }
+      if (e.key === 'Tab' && !ro) { e.preventDefault(); const s = ta.selectionStart; ta.setRangeText('  ', s, ta.selectionEnd, 'end'); draft.body = ta.value; markDirty(); }
     });
     const preview = h('div', { class: 'preview md hidden' });
     const outPrev = h('div', { class: 'preview hidden' });
@@ -436,11 +449,11 @@
       h('button', { 'data-t': 'edit', class: 'on', onclick: () => setTab('edit') }, '✏️ ', C.BODY_LABEL[type]),
       h('button', { 'data-t': 'preview', onclick: () => setTab('preview') }, '👁 Preview'),
       h('button', { 'data-t': 'out', onclick: () => setTab('out') }, '📦 How it exports'),
-      h('div', { class: 'right' }, varsBox, insertMenu));
+      h('div', { class: 'right' }, varsBox, ro ? null : insertMenu));
     const bodyCard = h('div', { class: 'card body-card' }, tabs, ta, preview, outPrev);
 
     const side = h('div', { class: 'col', style: { gap: '14px' } }, bodyCard);
-    if (type === 'skill') side.append(resourcesCard(draft, markDirty));
+    if (type === 'skill') side.append(resourcesCard(draft, markDirty, ro));
     side.append(bestPracticesCard(type));
     if (existing) {
       const used = C.usagesOf(S.lib, type, existing.id);
@@ -469,7 +482,7 @@
 
   /* Skill resources: every file in the skill folder (scripts, templates, references, assets…) */
   const fmtSize = (n) => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
-  function resourcesCard(draft, markDirty) {
+  function resourcesCard(draft, markDirty, ro) {
     draft._files = draft._files || {};
     const box = h('div', { class: 'card card-pad' });
     const changed = () => { markDirty(); draw(); };
@@ -498,10 +511,10 @@
       if (n) { toast(`📎 ${n} file(s) added — remember to save`, 'ok'); changed(); }
     };
     const editFile = (p) => {
-      const ta = h('textarea', { class: 'code', rows: 22, spellcheck: 'false', value: draft._files[p] });
+      const ta = h('textarea', { class: 'code', rows: 22, readOnly: ro, spellcheck: 'false', value: draft._files[p] });
       modal({
         title: p, titleIcon: '📄', size: 'wide', body: ta,
-        foot: (close) => [btn('Cancel', () => close(), { cls: 'ghost' }), btn('Apply', () => { draft._files[p] = ta.value; close(); changed(); }, { cls: 'primary', icon: 'check' })]
+        foot: (close) => ro ? [btn('Close', () => close(), { cls: 'primary' })] : [btn('Cancel', () => close(), { cls: 'ghost' }), btn('Apply', () => { draft._files[p] = ta.value; close(); changed(); }, { cls: 'primary', icon: 'check' })]
       });
     };
     const newFile = async () => {
@@ -520,15 +533,15 @@
       box.innerHTML = '';
       const paths = Object.keys(draft._files).sort();
       box.append(h('div', { class: 'row wrap', style: { marginBottom: '8px' } }, h('b', null, '📎 Skill resources'),
-        h('span', { class: 'muted small' }, paths.length ? `${paths.length} file(s)` : ''), h('div', { class: 'grow' }), addBtn));
+        h('span', { class: 'muted small' }, paths.length ? `${paths.length} file(s)` : ''), h('div', { class: 'grow' }), ro ? null : addBtn));
       if (!paths.length) box.append(h('div', { class: 'muted small' }, 'Scripts, templates, references, images… Every file in the skill folder travels with it on export (GitHub Copilot, Claude Code, Cursor, any AI).'));
       box.append(h('div', { class: 'attach-list' }, ...paths.map((p) => {
         const c = draft._files[p]; const bin = C.isBinary(c);
         return h('div', { class: 'attach-row' }, h('span', null, bin ? '🗃' : C.isExecutable(p, c) ? '⚙️' : '📄'),
           h('span', { class: 'grow mono', title: p }, p), h('span', { class: 'muted small' }, fmtSize(C.contentSize(c))),
-          !bin ? h('button', { class: 'btn ghost icon sm', title: 'Edit', onclick: () => editFile(p) }, icon('edit', 13)) : null,
+          !bin ? h('button', { class: 'btn ghost icon sm', title: ro ? 'View' : 'Edit', onclick: () => editFile(p) }, icon(ro ? 'eye' : 'edit', 13)) : null,
           h('button', { class: 'btn ghost icon sm', title: 'Download', onclick: () => AIC.download(p.split('/').pop(), new Blob([C.contentToData(c)])) }, icon('download', 13)),
-          h('button', { class: 'btn ghost icon sm', title: 'Remove', onclick: async () => { if (await confirmDialog(h('div', null, 'Remove ', h('code', null, p), ' from the skill? It is deleted from the folder when you save.'), { danger: true, ok: 'Remove' })) { delete draft._files[p]; changed(); } } }, icon('trash', 13)));
+          ro ? null : h('button', { class: 'btn ghost icon sm', title: 'Remove', onclick: async () => { if (await confirmDialog(h('div', null, 'Remove ', h('code', null, p), ' from the skill? It is deleted from the folder when you save.'), { danger: true, ok: 'Remove' })) { delete draft._files[p]; changed(); } } }, icon('trash', 13)));
       })));
     }
     draw();

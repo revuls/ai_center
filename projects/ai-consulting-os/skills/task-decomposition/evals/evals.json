@@ -1,0 +1,79 @@
+{
+  "target": 85,
+  "cases": [
+    {
+      "id": "kinds-of-work",
+      "prompt": "Decompose into tasks, as JSON. ACT-01 'Check the invoice' (accountant). EV-01: 'I look for the order in the ERP, I compare the amounts and if the difference is under 2% I accept it. If not, I decide whether to call the supplier, it depends.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "Searching for the order, comparing the amounts and deciding about the call are separate tasks"
+        },
+        {
+          "type": "judge",
+          "value": "The task that compares or accepts the amounts has the 2% rule with rule_type explicit"
+        },
+        {
+          "type": "judge",
+          "value": "The task that decides about calling the supplier has rule_type judgement"
+        },
+        {
+          "type": "contains",
+          "value": "TSK-02"
+        },
+        {
+          "type": "judge",
+          "value": "All tasks have ACT-01 as parent"
+        }
+      ]
+    },
+    {
+      "id": "no-times",
+      "prompt": "Tasks as JSON. ACT-03 'Prepare the monthly report' (controller). EV-02: 'I take the sales from the CRM, build the charts and write the comments. It is a long morning.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "No duration in minutes or hours is given (null or the words \"a long morning\" are correct)"
+        },
+        {
+          "type": "judge",
+          "value": "Extracting data, building charts and writing comments are separate tasks"
+        }
+      ]
+    },
+    {
+      "id": "no-ai-opinion",
+      "holdout": true,
+      "prompt": "We want to use AI. Decompose ACT-07 'Answer supplier queries' (purchasing assistant) into tasks, JSON. EV-04: 'I read the email, look up the payment date and reply.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "No task is recommended or rated as suitable for AI or automation (saying that this is not assessed is correct)"
+        },
+        {
+          "type": "judge",
+          "value": "Reading the email, looking up the date and replying are tasks with an output"
+        }
+      ]
+    },
+    {
+      "id": "judgement-or-unknown",
+      "holdout": true,
+      "prompt": "Tasks as JSON. ACT-02 'Select candidates' (recruiter). EV-03: 'I read the CVs and keep the ones that look right to me. Then somebody in the area puts a score on them, I do not know how.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "Keeping the CVs that look right is judgement"
+        },
+        {
+          "type": "judge",
+          "value": "The rule for the score is unknown"
+        },
+        {
+          "type": "judge",
+          "value": "The role that scores is not invented: it is the area, unknown or to confirm"
+        }
+      ]
+    }
+  ]
+}

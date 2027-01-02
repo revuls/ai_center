@@ -1,0 +1,1 @@
+We are Demo Retail, a fictional chain that sells household goods in 22 shops and online. We want an AI robot for the finance department because the month-end close takes too long. The management committee wants results before summer.

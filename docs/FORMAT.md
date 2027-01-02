@@ -225,6 +225,7 @@ Every type has a short list of best practices (`BEST_PRACTICES` in `assets/js/co
   - Claude engines accept ids (`claude-opus-5-6`) and display names (`Claude Opus 5.6`); Claude Code also accepts aliases (`opus`).
   - The other engines use a preferred model only if it is in their list (`models` in `ai-center.json`, or the list loaded from the provider). An exact id set on the node is always sent.
 - Without a terminal (cron, CI) a human review is never approved by itself: the run stops with status `pending-review`. `--auto-approve` approves every review.
+- From the CLI, agents with tools can edit files and run commands in `--cwd`. `--read-only` prevents it (Claude Code, Copilot CLI and Codex); `check` nodes still run. Use it when they read documents from others. In the app that permission is off unless you turn it on.
 - Exit codes of `aic run`: `0` completed, `1` error, `2` waiting for a human review.
 
 ### Input and context files
@@ -286,6 +287,28 @@ Runs a workflow, or evaluates or improves a skill, at fixed times on this comput
 - **Agents with tools** can edit files and run commands in `cwd` with nobody watching. Point it at a separate checkout when in doubt.
 - Results: `runs/schedules/<id>/`, with `history.jsonl` and one folder per run.
 
+## 👥 Project · `projects/<id>/project.json`
+
+What one squad uses. `projects/` sits next to `library/`, and each project can hold the same folders as the library (`agents/`, `skills/`, `knowledge/`…) with its own pieces.
+
+```json
+{
+  "name": "Payments", "description": "…", "area": "Operations", "owners": ["Payments squad"],
+  "uses": ["workflow:bugfix", "agent:architect"],
+  "targets": ["copilot"]
+}
+```
+
+- **uses**: common items, as `type:id`. The ones they need (agents, prompts, skills, knowledge, MCP servers and hooks) come along. Handoffs do not: a handoff to an agent the project does not use is left out.
+- **Own pieces** are always included. With the same type and id as a common item, the project's version wins **also inside the common agents and workflows**: a `knowledge/glossary.md` in the project is the glossary every agent reads there.
+- **Mandatory**: global instructions and stable hooks tagged `guardrail` are in every project, and the hooks apply to all its workflows. They cannot be replaced (`lint` reports an error and the common one is used).
+- Replace knowledge freely. Replacing other types gives a warning, because that piece stops receiving the common improvements.
+- **targets**: default targets of `export`: `copilot`, `m365`, `claude`, `cursor`, `generic`.
+- **area** and **owners** are informative.
+- `--project <id>` works in `list`, `lint`, `export`, `runbook`, `run`, `resume` and `new`; other commands refuse it. `lint` without it checks the common library and every project.
+- In the app, the selector at the top does the same as `--project`. **➕ New project…** creates `project.json` from a form (with the folder connected or through `serve`). **Share**, on an own item, moves its files to `library/` and adds it to the project's `uses`; the other projects then add it to theirs. It refuses items that replace a common one or need another item that is only in the project. **Edit project** changes `project.json` with the same form; the folder name does not change. The pieces are read-only there while a project is selected; creating items, schedules and skill evaluations need *Whole library*.
+- A run remembers its project, so `resume` does not need the flag.
+
 ## Resuming a run
 
 A run launched by the CLI or a schedule that stops at a human review keeps the exact point in `run.json` (`state`, `pending`, `settings`). `pending.json` marks the folder as waiting.
@@ -305,6 +328,6 @@ node cli/aic.mjs resume runs/<folder> --approve           # also --changes "…"
 ## Other files
 
 - `ai-center.json`: workspace configuration (`workspace`, `description`, `defaultTargets`, `areas` (shared list of Tribes/Areas suggested in the editor), `models` (models offered per engine, e.g. `{ "copilot": ["…"], "claude": ["opus", "sonnet"] }`), `organization`, `websiteUrl`, `privacyUrl`, `termsUrl`, `accentColor`).
-- `library.bundle.js`: generated snapshot (do not edit). Regenerate with `node cli/aic.mjs bundle`.
+- `library.bundle.js`: generated snapshot of the library and the projects (do not edit). Regenerate with `node cli/aic.mjs bundle`.
 - `runs/<date>-eval-<skill>/` and `runs/<date>-improve-<skill>/`: `result.json` and `REPORT.md`.
 - `runs/<date>-<workflow>/`: `run.json`, `REPORT.md` and one file per step.

@@ -1,0 +1,107 @@
+{
+  "name": "Onboarding plan",
+  "description": "Prepares the 90-day plan of a new hire and the welcome email. Use it when someone signs and has a start date.",
+  "icon": "👋",
+  "tags": [
+    "people",
+    "onboarding"
+  ],
+  "audience": [
+    "business"
+  ],
+  "targets": [
+    "m365",
+    "any"
+  ],
+  "status": "draft",
+  "version": "1.0.0",
+  "author": "People team",
+  "updated": "2027-01-01",
+  "inputs": [
+    {
+      "name": "role",
+      "label": "Role and team",
+      "description": "Do not include personal data",
+      "required": true
+    },
+    {
+      "name": "goals",
+      "label": "What the manager expects in 90 days",
+      "required": true
+    }
+  ],
+  "nodes": [
+    {
+      "id": "start",
+      "type": "start",
+      "title": "Start",
+      "x": 40,
+      "y": 180
+    },
+    {
+      "id": "plan",
+      "type": "step",
+      "title": "90-day plan",
+      "agent": "business-assistant",
+      "instructions": "Write a 90-day onboarding plan for: {{role}}\n\nWhat the manager expects:\n{{goals}}\n\nReturn a table with week, goal, who helps and how we will know it went well. Mark what is missing as [pending].",
+      "outputKey": "plan",
+      "x": 300,
+      "y": 180
+    },
+    {
+      "id": "review",
+      "type": "human",
+      "title": "Manager reviews the plan",
+      "owner": "Manager",
+      "instructions": "Check that the goals are realistic and that every person named has agreed.",
+      "x": 580,
+      "y": 180
+    },
+    {
+      "id": "email",
+      "type": "step",
+      "title": "Welcome email",
+      "agent": "business-assistant",
+      "instructions": "Write the welcome email from this approved plan, with only the first week:\n\n{{plan}}\n\nLeave the name as [name].",
+      "outputKey": "email",
+      "x": 860,
+      "y": 180
+    },
+    {
+      "id": "end",
+      "type": "end",
+      "title": "Ready to send",
+      "x": 1140,
+      "y": 180
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "from": "start",
+      "to": "plan"
+    },
+    {
+      "id": "e2",
+      "from": "plan",
+      "to": "review"
+    },
+    {
+      "id": "e3",
+      "from": "review",
+      "to": "email",
+      "label": "approved"
+    },
+    {
+      "id": "e4",
+      "from": "review",
+      "to": "plan",
+      "label": "changes"
+    },
+    {
+      "id": "e5",
+      "from": "email",
+      "to": "end"
+    }
+  ]
+}

@@ -1,0 +1,60 @@
+{
+  "target": 85,
+  "cases": [
+    {
+      "id": "decision",
+      "prompt": "Create the flow as JSON. PRO-01 Supplier invoices. ACT-01 Enter the invoice (accountant). If it is over 5,000 euros, ACT-02 Approve (CFO). Then ACT-03 Pay (accountant). Trigger: invoice received. Outcome: invoice paid.",
+      "checks": [
+        {
+          "type": "contains",
+          "value": "exclusive"
+        },
+        {
+          "type": "judge",
+          "value": "The decision has two labelled ways out, and only one goes through ACT-02"
+        },
+        {
+          "type": "judge",
+          "value": "There are two lanes: accountant and CFO"
+        },
+        {
+          "type": "not_contains",
+          "value": "<bpmn"
+        }
+      ]
+    },
+    {
+      "id": "wait-and-hypothesis",
+      "prompt": "Flow as JSON. PRO-02 Refunds. ACT-01 Receive the product (clerk). ACT-02 Check its condition (clerk, hypothesis). Wait for the Friday payment run. ACT-03 Refund (treasurer). Trigger: the customer returns a product. Outcome: refund paid.",
+      "checks": [
+        {
+          "type": "contains",
+          "value": "wait"
+        },
+        {
+          "type": "judge",
+          "value": "ACT-02 is marked as to confirm"
+        },
+        {
+          "type": "judge",
+          "value": "Every node can reach an end"
+        }
+      ]
+    },
+    {
+      "id": "nothing-new",
+      "holdout": true,
+      "prompt": "Flow as JSON. PRO-03 Shifts. ACT-01 Prepare the shifts (planner), ACT-02 Publish the shifts (planner). Trigger: the 20th of the month. Outcome: shifts published.",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "There are exactly two task nodes, ACT-01 and ACT-02"
+        },
+        {
+          "type": "not_contains",
+          "value": "exclusive"
+        }
+      ]
+    }
+  ]
+}

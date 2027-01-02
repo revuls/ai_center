@@ -2,10 +2,10 @@ name: AI Center
 
 on:
   pull_request:
-    paths: ['library/**', 'assets/js/core.js', 'assets/js/evals.js', 'assets/js/schedule.js', 'cli/**', 'tests/**']
+    paths: ['library/**', 'projects/**', 'assets/js/core.js', 'assets/js/evals.js', 'assets/js/schedule.js', 'cli/**', 'tests/**']
   push:
     branches: [main]
-    paths: ['library/**']
+    paths: ['library/**', 'projects/**']
 
 jobs:
   validate:
@@ -17,7 +17,7 @@ jobs:
           node-version: 20
       - name: Test the engine and the CLI
         run: npm test
-      - name: Validate the library
+      - name: Validate the library and the projects
         run: node cli/aic.mjs lint
       - name: Check the bundle is up to date
         run: |

@@ -27,6 +27,7 @@
     C.normalizeItem(wf);
     const prevKey = existing ? S.keyOf(existing) : null;
     let dirty = !existing;
+    const ro = !!S.project; // projects are read-only in the app
     let sel = null; // {kind:'node'|'edge', id}
     const view = { x: 40, y: 40, k: 1 };
     const undo = []; const redo = [];
@@ -43,13 +44,14 @@
     const libWith = () => ({ config: S.lib.config, items: [...S.lib.items.filter((i) => !(i.type === 'workflow' && i.id === wf.id)), wf] });
     const newId = (p) => { let i = wf.nodes.length + 1; let nid; do { nid = (p || 'n') + i++; } while (node(nid)); return nid; };
     function markDirty() {
+      if (ro) return;
       dirty = true;
       if (saveBtn) { saveBtn.classList.add('primary'); saveBtn.querySelector('span:last-child').textContent = 'Save'; }
       updIssues();
     }
 
     /* ---------- top bar ---------- */
-    const nameIn = h('input', { type: 'text', class: 'wf-name', value: wf.name, oninput: (e) => { wf.name = e.target.value; markDirty(); } });
+    const nameIn = h('input', { type: 'text', class: 'wf-name', readOnly: ro, value: wf.name, oninput: (e) => { wf.name = e.target.value; markDirty(); } });
     const saveBtn = btn(existing ? 'Saved' : 'Save', () => save(), { icon: 'save', cls: existing ? '' : 'primary', title: 'Save (⌘/Ctrl+S)' });
     const issuesBtn = h('button', { class: 'btn sm', onclick: () => showIssues() });
     const exportBtn = h('button', { class: 'btn sm', onclick: () => menu(exportBtn, [
@@ -74,14 +76,14 @@
       nameIn,
       h('span', { class: 'chip st-' + wf.status }, (C.STATUS.find((s) => s.value === wf.status) || {}).label),
       h('div', { class: 'grow' }),
-      h('button', { class: 'btn sm ghost icon', title: 'Undo (⌘Z)', onclick: doUndo }, icon('undo', 15)),
+      ...(ro ? [] : [h('button', { class: 'btn sm ghost icon', title: 'Undo (⌘Z)', onclick: doUndo }, icon('undo', 15)),
       h('button', { class: 'btn sm ghost icon', title: 'Redo (⇧⌘Z)', onclick: doRedo }, icon('redo', 15)),
       btn('Edit with AI', () => aiEdit(), { cls: 'sm', icon: 'sparkle', title: 'Describe a change; the AI proposes it (and any new agents, prompts, skills or hooks it needs) for you to accept' }),
-      btn('Arrange', () => { commit(); C.autoLayout(wf); render(); fit(); }, { cls: 'sm', icon: 'layout', title: 'Automatic layout' }),
+      btn('Arrange', () => { commit(); C.autoLayout(wf); render(); fit(); }, { cls: 'sm', icon: 'layout', title: 'Automatic layout' })]),
+      ro && existing ? V.shareButton(existing, 'sm') : null,
       issuesBtn, exportBtn,
       btn('Run', () => runIt(), { cls: 'sm ok', icon: 'play', title: 'Run the workflow step by step' }),
-      saveBtn,
-      moreBtn);
+      ...(ro ? [] : [saveBtn, moreBtn]));
 
     /* ---------- palette ---------- */
     const palSearch = h('input', { type: 'search', placeholder: 'Search pieces…', oninput: () => drawPalette() });
@@ -121,7 +123,7 @@
     svg.setAttribute('viewBox', '-6000 -6000 16000 16000');
     svg.style.left = '-6000px'; svg.style.top = '-6000px';
     const canvas = h('div', { class: 'canvas' }, svg);
-    const hint = h('div', { class: 'canvas-hint' }, 'Drag from the ● dots to connect · wheel/drag to pan · ⌘+wheel to zoom');
+    const hint = h('div', { class: 'canvas-hint' }, ro ? 'Read-only · click a node to see it · wheel/drag to pan · ⌘+wheel to zoom' : 'Drag from the ● dots to connect · wheel/drag to pan · ⌘+wheel to zoom');
     const minimap = h('div', { class: 'minimap', title: 'Minimap (click to center)' });
     const zoomLbl = h('span', { class: 'btn sm', style: { pointerEvents: 'none', minWidth: '52px', justifyContent: 'center' } }, '100%');
     const wrap = h('div', { class: 'canvas-wrap' }, canvas, hint,
@@ -269,6 +271,7 @@
       if (e.button !== 0) return;
       const port = e.target.closest('.port');
       const nEl = e.target.closest('.node');
+      if (ro && nEl) { e.preventDefault(); select({ kind: 'node', id: nEl.dataset.id }); return; }
       if (port && port.classList.contains('out')) {
         e.preventDefault();
         const n = node(nEl.dataset.id);
@@ -351,6 +354,7 @@
       else { view.x -= e.deltaX; view.y -= e.deltaY; applyView(); }
     }, { passive: false });
     wrap.addEventListener('dblclick', (e) => {
+      if (ro) return;
       const nEl = e.target.closest('.node');
       if (nEl) { const ti = inspectorEl.querySelector('input[data-k="title"], textarea[data-k="text"]'); if (ti) { ti.focus(); ti.select(); } return; }
       if (e.target.closest('.canvas-tools,.minimap')) return;
@@ -466,6 +470,7 @@
       wf.nodes.push(c); render(); select({ kind: 'node', id: c.id });
     }
     async function editEdgeLabel(e) {
+      if (ro) return;
       const v = await AIC.promptDialog('Connection label', e.label || '', { help: 'In decisions it is the option (e.g. «yes», «no»). In human reviews, «changes» marks the rejection path.' });
       if (v === null) return;
       commit(); e.label = v.trim() || undefined; renderEdges(); inspector();
@@ -620,7 +625,7 @@
       }
       E.append(h('div', { class: 'row', style: { marginTop: '16px', borderTop: '1px solid var(--border)', paddingTop: '12px' } },
         n.type !== 'start' ? btn('Duplicate', duplicateSel, { cls: 'sm', icon: 'dup' }) : null,
-        n.type === 'step' ? btn('View prompt', () => previewStep(n), { cls: 'sm', icon: 'eye' }) : null,
+        n.type === 'step' ? btn('View prompt', () => previewStep(n), { cls: 'sm keep', icon: 'eye' }) : null,
         h('div', { class: 'grow' }),
         btn('Delete', deleteSel, { cls: 'sm danger', icon: 'trash' })));
     }
@@ -662,10 +667,10 @@
         E.append(h('div', { class: 'field' }, h('div', { class: 'lbl' }, f.label), V.fieldWidget(f, wf, () => { markDirty(); updIssues(); if (k === 'name') nameIn.value = wf.name; }), f.help ? h('div', { class: 'help' }, f.help) : null));
       });
       E.append(h('div', { class: 'field' }, h('div', { class: 'lbl' }, 'ID / file'), h('input', { type: 'text', class: 'mono', value: wf.id || '', placeholder: 'generated on save', disabled: !!existing, oninput: (e) => { wf.id = C.slugify(e.target.value); markDirty(); } }),
-        h('div', { class: 'help mono' }, 'library/workflows/' + (wf.id || '…') + '.workflow.json')));
+        h('div', { class: 'help mono' }, S.fileOf(Object.assign({}, wf, { id: wf.id || '…' })))));
       E.append(inputsEditor());
       E.append(h('div', { class: 'field' }, h('div', { class: 'lbl' }, 'Notas / README'), h('textarea', { rows: 4, value: wf.body || '', oninput: (e) => { wf.body = e.target.value; markDirty(); } })));
-      E.append(h('div', { class: 'callout small' }, '⌨️', h('div', null, h('b', null, 'Shortcuts: '), 'Del delete · ⌘D duplicate · ⌘Z undo · ⌘S save · double-click the canvas to add a node.')));
+      if (!ro) E.append(h('div', { class: 'callout small' }, '⌨️', h('div', null, h('b', null, 'Shortcuts: '), 'Del delete · ⌘D duplicate · ⌘Z undo · ⌘S save · double-click the canvas to add a node.')));
     }
 
     /* ---------- validation ---------- */
@@ -728,7 +733,7 @@
       void mode;
     }
     function cliModal() {
-      const ins = wf.inputs.map((i) => `--input ${i.name}="…"`).join(' ');
+      const ins = (S.project ? `--project ${S.project.id} ` : '') + wf.inputs.map((i) => `--input ${i.name}="…"`).join(' ');
       const cmds = [
         ['Copilot CLI (runs tools in your repo)', `node cli/aic.mjs run ${wf.id} ${ins} --provider copilot`],
         ['Claude Code (your Claude plan)', `node cli/aic.mjs run ${wf.id} ${ins} --provider claude-code`],
@@ -745,6 +750,7 @@
 
     /* ---------- save / run ---------- */
     async function save() {
+      if (ro) return false;
       if (!wf.name.trim()) { toast('Give the workflow a name', 'err'); nameIn.focus(); return false; }
       if (!wf.id) wf.id = S.uniqueId('workflow', wf.name);
       const clash = S.get('workflow', wf.id);
@@ -791,6 +797,7 @@
       const typing = /input|textarea|select/i.test(document.activeElement.tagName) || document.activeElement.isContentEditable;
       const mod = e.metaKey || e.ctrlKey;
       if (document.querySelector('.overlay')) return;
+      if (ro && !(e.key === 'Escape' || (e.key === 'f' && !typing && !mod))) return;
       if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); save(); return; }
       if (typing) return;
       if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? doRedo() : doUndo(); }
@@ -805,7 +812,7 @@
     window.addEventListener('resize', onResize);
 
     /* ---------- mount ---------- */
-    const shell = h('div', { class: 'wf-shell' }, top, h('div', { class: 'wf' }, palette, wrap, rightPanel));
+    const shell = h('div', { class: 'wf-shell' }, top, h('div', { class: 'wf' + (ro ? ' ro' : '') }, ro ? null : palette, wrap, rightPanel));
     const appShell = document.getElementById('shell');
     if (appShell && window.innerWidth < 1700) appShell.classList.add('focus');
     root.append(shell);

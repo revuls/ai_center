@@ -1,0 +1,14 @@
+{
+  "name": "People",
+  "description": "Fictional example: a business area without squads that works in Copilot M365.",
+  "area": "Human Resources",
+  "owners": [
+    "People team"
+  ],
+  "uses": [
+    "workflow:meeting-to-actions"
+  ],
+  "targets": [
+    "m365"
+  ]
+}

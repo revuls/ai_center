@@ -1,0 +1,15 @@
+{
+  "name": "Payments",
+  "description": "Fictional example: a development squad that owns card payments and bank reconciliation.",
+  "area": "Operations",
+  "owners": [
+    "Payments squad"
+  ],
+  "uses": [
+    "workflow:bugfix",
+    "agent:architect"
+  ],
+  "targets": [
+    "copilot"
+  ]
+}

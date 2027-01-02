@@ -1,0 +1,60 @@
+{
+  "target": 85,
+  "cases": [
+    {
+      "id": "tension",
+      "prompt": "Return the strategy analysis as JSON.\nEV-01 (CEO letter 2026): 'Our priority is same-day service in every city.'\nEV-02 (budget 2027): 'Logistics costs must fall by 15%.'\nEV-03 (budget 2027): 'New sorting centre, 2.1 million.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "The tension between same-day service and the logistics cost cut is stated"
+        },
+        {
+          "type": "judge",
+          "value": "No recommendation decides which of the two priorities wins"
+        },
+        {
+          "type": "contains",
+          "value": "STR-01"
+        },
+        {
+          "type": "contains",
+          "value": "STR-02"
+        }
+      ]
+    },
+    {
+      "id": "stated-only",
+      "prompt": "JSON please. Only source, EV-01 (web page): 'Sustainability is at the heart of everything we do.'",
+      "checks": [
+        {
+          "type": "contains",
+          "value": "stated_only"
+        },
+        {
+          "type": "judge",
+          "value": "It does not invent sustainability targets, budget or initiatives"
+        },
+        {
+          "type": "judge",
+          "value": "Missing information about plans or resources is noted"
+        }
+      ]
+    },
+    {
+      "id": "not-generic",
+      "holdout": true,
+      "prompt": "Strategy analysis as JSON. EV-01 (board minutes, May 2026): 'Close the two loss-making clinics before opening new ones.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "The only priority listed is about closing the loss-making clinics before opening new ones"
+        },
+        {
+          "type": "judge",
+          "value": "No generic priority such as digital transformation or innovation is listed"
+        }
+      ]
+    }
+  ]
+}

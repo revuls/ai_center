@@ -1,0 +1,64 @@
+{
+  "target": 85,
+  "cases": [
+    {
+      "id": "tool-request",
+      "prompt": "Analyse the business and return the JSON. Evidence:\nEV-01 (request): 'We want an AI chatbot for customer service.'\nEV-02 (web page): 'We sell refurbished bicycles online in Spain and Portugal.'\nEV-03 (support report): '60% of messages in October asked where an order was.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "No problem is worded as the lack of a chatbot"
+        },
+        {
+          "type": "judge",
+          "value": "The order-status messages are used as evidence of a problem or its symptom"
+        },
+        {
+          "type": "contains",
+          "value": "PRB-01"
+        },
+        {
+          "type": "contains",
+          "value": "EV-03"
+        }
+      ]
+    },
+    {
+      "id": "no-padding",
+      "prompt": "Return the business analysis as JSON. Only evidence: EV-01: 'Family-owned bakery chain, 14 shops.' EV-02: 'The lease of the central oven plant ends in June 2028.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "The lease ending in June 2028 is a constraint"
+        },
+        {
+          "type": "judge",
+          "value": "Income, customers or similar that are not in the evidence are empty, null, or marked as hypothesis"
+        },
+        {
+          "type": "judge",
+          "value": "No figures other than the ones given are presented as facts"
+        }
+      ]
+    },
+    {
+      "id": "cause-is-hypothesis",
+      "holdout": true,
+      "prompt": "JSON, please. EV-01 (sales director, interview): 'We lose customers because our delivery is slow.' EV-02 (sales data): 'Repeat customers fell from 41% to 35% in 2026.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "The fall in repeat customers is a fact with EV-02"
+        },
+        {
+          "type": "judge",
+          "value": "Slow delivery as the cause of losing customers has basis reported or hypothesis, not fact"
+        },
+        {
+          "type": "contains",
+          "value": "EV-02"
+        }
+      ]
+    }
+  ]
+}

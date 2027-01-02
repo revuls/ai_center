@@ -205,6 +205,18 @@ textarea.code { font-family: var(--mono); font-size: 13px; line-height: 1.6; tab
 .callout.err { border-color: rgba(217, 54, 62, .3); background: rgba(217, 54, 62, .06); }
 .banner { display: flex; align-items: center; gap: 10px; padding: 8px 20px; font-size: 13px; background: rgba(212, 136, 6, .1); border-bottom: 1px solid rgba(212, 136, 6, .25); color: var(--text); }
 .banner .btn { margin-left: auto; }
+.banner.project { background: var(--accent-soft); border-bottom-color: var(--border); }
+.banner.project { flex-wrap: wrap; }
+.banner.project > span { flex: 1 1 200px; min-width: 0; }
+.uses-list { max-height: 300px; overflow: auto; border: 1px solid var(--border); border-radius: 10px; padding: 4px 10px 8px; margin-top: 8px; }
+.uses-list .group { font-size: 12px; font-weight: 700; color: var(--text-3); padding: 8px 0 2px; }
+.uses-list label { display: flex; align-items: center; gap: 8px; padding: 4px 0; cursor: pointer; }
+.uses-list label.auto { cursor: default; }
+.uses-list input { width: auto; flex: none; }
+.uses-list .desc { color: var(--text-3); font-size: 12px; flex: 1 1 auto; width: 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.project-select { width: auto; max-width: 220px; font-weight: 600; }
+.project-select.on { border-color: var(--accent); color: var(--accent-text); }
+.chip.origin { background: var(--accent-soft); color: var(--accent-text); border-color: var(--accent); }
 .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); margin-bottom: 14px; overflow-x: auto; }
 .tabs button { padding: 9px 14px; border: none; background: none; color: var(--text-3); font: inherit; font-weight: 600; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
 .tabs button:hover { color: var(--text); }
@@ -280,6 +292,9 @@ textarea.code { font-family: var(--mono); font-size: 13px; line-height: 1.6; tab
 
 /* ---------- Workflow builder ---------- */
 .wf { display: grid; grid-template-columns: 260px 1fr 330px; height: 100%; min-height: 0; }
+.wf.ro { grid-template-columns: 1fr 330px; }
+.wf.ro .wf-side .field { pointer-events: none; }
+.wf.ro .wf-side .btn:not(.keep), .wf.ro .port.out { display: none; }
 .wf-side { background: var(--bg-elev); border-right: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; }
 .wf-side.right { border-right: none; border-left: 1px solid var(--border); }
 .wf-side .ws-head { padding: 12px 14px; border-bottom: 1px solid var(--border); }

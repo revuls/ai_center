@@ -53,7 +53,7 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* ignore */ } }
   };
-  const prefs = Object.assign({ theme: 'auto', favorites: [], recent: [], author: '', area: '', llm: { provider: 'manual', model: '', baseUrl: '', apiKey: '', remember: false }, view: 'grid' }, ls.get(PREFS_KEY, {}));
+  const prefs = Object.assign({ theme: 'auto', favorites: [], recent: [], author: '', area: '', project: '', llm: { provider: 'manual', model: '', baseUrl: '', apiKey: '', remember: false }, view: 'grid' }, ls.get(PREFS_KEY, {}));
   function savePrefs() {
     const copy = JSON.parse(JSON.stringify(prefs));
     if (!copy.llm.remember) copy.llm.apiKey = '';
@@ -64,7 +64,97 @@
   const keyOf = (it) => it.type + ':' + it.id;
 
   const store = {
-    lib: { config: Object.assign({}, C.DEFAULT_CONFIG), items: [] },
+    common: { config: Object.assign({}, C.DEFAULT_CONFIG), items: [] }, // the files of /library: the only thing this app writes
+    projects: [],       // squads, read from /projects (next to /library) or from the bundle
+    /** What the views show: the common library or, with a project selected, what that project sees (read-only). */
+    get lib() {
+      const p = this.project;
+      if (!p) return this.common;
+      const v = this._view;
+      if (!v || v.common !== this.common || v.config !== this.common.config || v.project !== p) this._view = { common: this.common, config: this.common.config, project: p, lib: C.projectLib(this.common, p) };
+      return this._view.lib;
+    },
+    get project() { return this.projects.find((p) => p.id === prefs.project) || null; },
+    setProject(id) { this._view = null; prefs.project = id || ''; savePrefs(); this.emit('load'); },
+    assertWritable() { if (this.project) throw new Error(`«${this.project.name}» is read-only in the app. Choose «Whole library» to edit the common items, or edit the files in projects/${this.project.id}/.`); },
+    /** Creates projects/<id>/project.json in the connected folder or, without one, through the local server. */
+    async createProject(data) {
+      const p = C.newProject(data);
+      if (this.projects.some((x) => x.id === p.id)) throw new Error('Already exists: projects/' + p.id);
+      const errors = C.lintProject(this.common, p).filter((i) => i.level === 'error');
+      if (errors.length) throw new Error(errors.map((i) => i.msg).join(' '));
+      const inFolder = this.mode === 'folder' && this.rootDir !== this.libDir;
+      if (inFolder) {
+        const dir = await this.rootDir.getDirectoryHandle('projects', { create: true });
+        // Somebody may have created it after this page was loaded
+        if (await hasAny(dir, [p.id])) throw new Error(`Already exists: projects/${p.id}. Reload to see it.`);
+        for (const f of C.projectToFiles(p)) await writeFile(dir, p.id + '/' + f.path, f.content);
+      } else {
+        await askServer('/api/projects', data);
+      }
+      this.projects = [...this.projects, p].sort((a, b) => (a.id < b.id ? -1 : 1));
+      if (window.AIC_BUNDLE) window.AIC_BUNDLE.projects = this.projects.map((x) => ({ id: x.id, files: C.projectToFiles(x) }));
+      if (inFolder) await this.writeBundle();
+      return p;
+    },
+    /** Changes the project.json of the selected project. `base`: its text when the form was opened. */
+    async editProject(data, base) {
+      const id = this.project.id;
+      if (this.mode === 'folder' && this.rootDir !== this.libDir) {
+        // Decide with what is on disk now, not with what this page loaded
+        const project = (await this.readProjects()).find((p) => p.id === id);
+        if (!project) throw new Error(`projects/${id} no longer exists. Reload to see it.`);
+        const manifest = C.editProject(C.libraryFromFiles(await readTree(this.libDir, '')), project, data, base);
+        await writeFile(this.rootDir, `projects/${id}/project.json`, manifest);
+        await this.refresh();
+        await this.writeBundle();
+      } else {
+        await askServer('/api/projects/edit', { project: id, base, data });
+        await this.reloadBundle();
+      }
+    },
+    /** After a change made by the local server. */
+    async reloadBundle() {
+      const r = await fetch('/library/library.bundle.js', { cache: 'no-store' });
+      window.AIC_BUNDLE = C.parseBundle(await r.text());
+      this.loadFromBundle();
+      this.emit('load');
+    },
+    /** What sharing an own item of the selected project would do. */
+    planShare(key) { return C.planShare(this.common, this.projects, this.project.id, key); },
+    /** Moves an own item of the selected project to library/. `notes`: what the person was told before confirming. */
+    async shareItem(key, notes) {
+      const id = this.project.id;
+      if (this.mode === 'folder' && this.rootDir !== this.libDir) {
+        // Decide with what is on disk now, not with what this page loaded
+        const plan = C.planShare(C.libraryFromFiles(await readTree(this.libDir, '')), await this.readProjects(), id, key);
+        if (plan.blockers.length) throw new Error(plan.blockers.join(' '));
+        if (JSON.stringify(plan.notes) !== JSON.stringify(notes)) throw new Error('The files have changed since they were loaded. Reload and try again.');
+        const parts = C.pathFor(plan.item).split('/');
+        if (plan.item.type === 'skill') parts.pop();
+        const [folder, name] = parts;
+        const projectDir = await (await this.rootDir.getDirectoryHandle('projects')).getDirectoryHandle(id);
+        const from = await projectDir.getDirectoryHandle(folder).catch(() => null);
+        if (!from || !(await hasAny(from, [name]))) throw new Error(`projects/${id}/${folder}/${name} not found: the item is in another subfolder. Move it by hand.`);
+        const to = await this.libDir.getDirectoryHandle(folder, { create: true });
+        if (await hasAny(to, [name])) throw new Error(`Already exists: library/${folder}/${name}`);
+        // The original is deleted last: if something fails before, nothing is lost
+        try {
+          await copyEntry(from, to, name);
+          await writeFile(projectDir, 'project.json', plan.manifest);
+        } catch (e) { await to.removeEntry(name, { recursive: true }).catch(() => {}); throw e; }
+        await from.removeEntry(name, { recursive: true });
+        await this.refresh();
+        await this.writeBundle();
+      } else {
+        await askServer('/api/projects/share', { project: id, key, notes });
+        await this.reloadBundle();
+      }
+    },
+    /** Problems of what is being shown. */
+    issues() { return this.project ? C.lintProject(this.common, this.project) : C.lint(this.common); },
+    /** File of an item, relative to the AI Center folder. */
+    fileOf(it) { return (it._project ? 'projects/' + it._project : 'library') + '/' + C.pathFor(it); },
     mode: 'bundle',
     rootDir: null,      // folder chosen by the user
     libDir: null,       // /library folder
@@ -106,7 +196,8 @@
         if (idx >= 0) lib.items[idx] = n; else lib.items.push(n);
       });
       if (this.overlay.config) lib.config = Object.assign(lib.config, this.overlay.config);
-      this.lib = lib;
+      this.projects = bundleProjects();
+      this.common = lib;
       this.mode = 'bundle';
     },
     localChanges() { return Object.keys(this.overlay.items || {}).length + (this.overlay.deleted || []).length + (this.overlay.config ? 1 : 0); },
@@ -151,31 +242,42 @@
       const lib = C.libraryFromFiles(files);
       const hadChanges = this.localChanges();
       const wasEmpty = !lib.items.length;
-      const previous = this.lib;
-      this.lib = lib;
+      const projects = await this.readProjects();
+      const previous = this.common;
+      this.common = lib;
       this.mode = 'folder';
+      if (!wasEmpty || projects.length) this.projects = projects;
       if (wasEmpty && previous.items.length) {
         // new folder → seed it with what we had (bundle + drafts)
-        this.lib = { config: previous.config, items: previous.items };
+        this.common = { config: previous.config, items: previous.items };
         await this.writeAll();
         this.clearOverlay();
         AIC.toast && AIC.toast('Library initialized in the folder (' + previous.items.length + ' items)', 'ok');
       } else if (hadChanges && !opts.silent) {
         const ok = await AIC.confirmDialog(`You have ${hadChanges} change(s) saved only in this browser. Write them to the folder now?`, { title: 'Local drafts', ok: 'Save to files' });
         if (ok) {
-          for (const it of Object.values(this.overlay.items)) await this.save(C.normalizeItem(it), null, { quiet: true });
-          for (const k of this.overlay.deleted) { const [type, id] = k.split(':'); const it = this.get(type, id); if (it) await this.remove(it, { quiet: true }); }
-          if (this.overlay.config) await this.saveConfig(Object.assign(this.lib.config, this.overlay.config));
+          for (const it of Object.values(this.overlay.items)) await this.save(C.normalizeItem(it), null, { quiet: true, drafts: true });
+          for (const k of this.overlay.deleted) { const [type, id] = k.split(':'); const it = this.common.items.find((i) => i.type === type && i.id === id); if (it) await this.remove(it, { quiet: true, drafts: true }); }
+          if (this.overlay.config) await this.saveConfig(Object.assign(this.common.config, this.overlay.config));
         }
         this.clearOverlay();
       }
       await this.writeBundle();
       this.emit('load');
     },
+    /** Projects of the connected folder. If library/ itself was picked, its sibling cannot be read: keep the ones of the bundle. */
+    async readProjects() {
+      if (this.rootDir === this.libDir) return bundleProjects();
+      let dir; try { dir = await this.rootDir.getDirectoryHandle('projects'); } catch (e) { return []; }
+      const out = [];
+      for await (const [name, hd] of dir.entries()) if (hd.kind === 'directory' && !name.startsWith('.')) out.push(C.projectFromFiles(name, await readTree(hd, '')));
+      return out.sort((a, b) => (a.id < b.id ? -1 : 1));
+    },
     async refresh() {
       if (this.mode !== 'folder') { this.loadFromBundle(); this.emit('load'); return; }
       const files = await readTree(this.libDir, '');
-      this.lib = C.libraryFromFiles(files);
+      this.projects = await this.readProjects();
+      this.common = C.libraryFromFiles(files);
       this.emit('load');
     },
 
@@ -185,7 +287,7 @@
     index() { return C.indexLib(this.lib); },
     uniqueId(type, base, except) {
       let id = C.slugify(base); let n = 2;
-      while (this.lib.items.some((i) => i.type === type && i.id === id && i !== except)) id = C.slugify(base) + '-' + n++;
+      while (this.common.items.some((i) => i.type === type && i.id === id && i !== except)) id = C.slugify(base) + '-' + n++;
       return id;
     },
 
@@ -197,17 +299,18 @@
     },
     async save(item, prevKey, opts) {
       opts = opts || {};
+      if (!opts.drafts) this.assertWritable();
       item.updated = C.today();
       // Only for items nobody owns yet: editing someone else's item must not reassign its Tribe/Area
       if (!item.author && prefs.author) { item.author = prefs.author; if (!item.area) item.area = prefs.area; }
       C.normalizeItem(item);
       const key = keyOf(item);
-      const prev = prevKey && prevKey !== key ? this.lib.items.find((i) => keyOf(i) === prevKey) : null;
-      const before = this.lib.items.find((i) => keyOf(i) === (prevKey || key));
+      const prev = prevKey && prevKey !== key ? this.common.items.find((i) => keyOf(i) === prevKey) : null;
+      const before = this.common.items.find((i) => keyOf(i) === (prevKey || key));
       const oldFiles = before && before.type === 'skill' && before.id === item.id ? Object.keys(before._files || {}) : [];
-      const idx = this.lib.items.findIndex((i) => keyOf(i) === (prevKey || key));
-      if (idx >= 0) this.lib.items[idx] = item; else this.lib.items.push(item);
-      if (prev && prev !== item) this.lib.items = this.lib.items.filter((i) => i !== prev);
+      const idx = this.common.items.findIndex((i) => keyOf(i) === (prevKey || key));
+      if (idx >= 0) this.common.items[idx] = item; else this.common.items.push(item);
+      if (prev && prev !== item) this.common.items = this.common.items.filter((i) => i !== prev);
       if (this.mode === 'folder') {
         if (prevKey && prevKey !== key) await this.deleteFiles(prevKey);
         await writeFile(this.libDir, C.pathFor(item), C.itemToFile(item).content);
@@ -226,8 +329,9 @@
       return item;
     },
     async remove(item, opts) {
+      if (!opts || !opts.drafts) this.assertWritable();
       const key = keyOf(item);
-      this.lib.items = this.lib.items.filter((i) => keyOf(i) !== key);
+      this.common.items = this.common.items.filter((i) => keyOf(i) !== key);
       if (this.mode === 'folder') { await this.deleteFiles(key); this.scheduleBundle(); }
       else { delete this.overlay.items[key]; this.overlay.deleted = C.uniq([...(this.overlay.deleted || []), key]); this.saveOverlay(); }
       prefs.favorites = prefs.favorites.filter((k) => k !== key); savePrefs();
@@ -246,22 +350,24 @@
       } catch (e) { /* already gone */ }
     },
     async saveConfig(cfg) {
-      this.lib.config = Object.assign({}, this.lib.config, cfg);
-      if (this.mode === 'folder') { await writeFile(this.libDir, 'ai-center.json', JSON.stringify(this.lib.config, null, 2) + '\n'); this.scheduleBundle(); }
-      else { this.overlay.config = this.lib.config; this.saveOverlay(); }
+      this.common.config = Object.assign({}, this.common.config, cfg);
+      if (this.mode === 'folder') { await writeFile(this.libDir, 'ai-center.json', JSON.stringify(this.common.config, null, 2) + '\n'); this.scheduleBundle(); }
+      else { this.overlay.config = this.common.config; this.saveOverlay(); }
       this.emit('change');
     },
     async writeAll() {
-      for (const f of C.libraryToFiles(this.lib)) await writeFile(this.libDir, f.path, f.content);
+      for (const f of C.libraryToFiles(this.common)) await writeFile(this.libDir, f.path, f.content);
+      if (this.rootDir !== this.libDir) for (const p of this.projects) for (const f of C.projectToFiles(p)) await writeFile(this.rootDir, `projects/${p.id}/${f.path}`, f.content);
     },
     scheduleBundle: null,
     async writeBundle() {
       if (this.mode !== 'folder' || !this.libDir) return;
-      try { await writeFile(this.libDir, 'library.bundle.js', C.serializeBundle(this.lib)); this.bundleInfo = { generatedAt: new Date().toISOString() }; }
+      try { await writeFile(this.libDir, 'library.bundle.js', C.serializeBundle(this.common, this.projects)); this.bundleInfo = { generatedAt: new Date().toISOString() }; }
       catch (e) { console.warn('Could not write the bundle', e); }
     },
     async importFiles(files, opts) {
       opts = opts || {};
+      this.assertWritable();
       const lib = C.libraryFromFiles(files);
       let n = 0;
       for (const it of lib.items) {
@@ -305,6 +411,27 @@
   };
   store.scheduleBundle = AIC.debounce(() => store.writeBundle(), 500);
 
+  const bundleProjects = () => ((window.AIC_BUNDLE || {}).projects || []).map((p) => C.projectFromFiles(p.id, p.files));
+  /** Changes in projects/ through the local server, when no folder is connected. */
+  async function askServer(api, data) {
+    let r = null;
+    if (/^http/.test(window.location.protocol)) r = await fetch(api, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) }).catch(() => null);
+    const answer = r && String(r.headers.get('content-type') || '').includes('json') ? await r.json() : null;
+    if (!answer) throw new Error('There is nowhere to save it. Connect the AI Center folder (the one that contains library/) or open the app with ai-center.command.');
+    if (!r.ok) throw new Error(answer.error || 'HTTP ' + r.status);
+    return answer;
+  }
+  /** Copies a file or a whole folder as it is, including what the app does not read. */
+  async function copyEntry(from, to, name) {
+    let file = null; try { file = await from.getFileHandle(name); } catch (e) { /* a folder */ }
+    if (file) {
+      const w = await (await to.getFileHandle(name, { create: true })).createWritable();
+      await w.write(new Uint8Array(await (await file.getFile()).arrayBuffer()));
+      return w.close();
+    }
+    const a = await from.getDirectoryHandle(name); const b = await to.getDirectoryHandle(name, { create: true });
+    for await (const [n] of a.entries()) await copyEntry(a, b, n);
+  }
   function stripRuntime(it) { const o = JSON.parse(JSON.stringify(it)); delete o._path; return o; }
   async function hasAny(dir, names) {
     for (const n of names) {

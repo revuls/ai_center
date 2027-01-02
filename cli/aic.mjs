@@ -37,6 +37,7 @@ for (let i = 0; i < argv.length; i++) {
 }
 const cmd = pos.shift() || 'help';
 const LIB_DIR = path.resolve(flags.lib || path.join(ROOT, 'library'));
+const PROJECTS_DIR = path.join(path.dirname(LIB_DIR), 'projects'); // squads, next to the common library
 
 const c = {
   b: (s) => `\x1b[1m${s}\x1b[0m`, dim: (s) => `\x1b[2m${s}\x1b[0m`, g: (s) => `\x1b[32m${s}\x1b[0m`,
@@ -64,11 +65,63 @@ function readTree(dir, prefix = '') {
   }
   return out;
 }
-function loadLib() { return C.libraryFromFiles(readTree(LIB_DIR)); }
+const loadCommon = () => C.libraryFromFiles(readTree(LIB_DIR));
+const projectIds = () => (fs.existsSync(PROJECTS_DIR) ? fs.readdirSync(PROJECTS_DIR, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith('.')).map((d) => d.name).sort() : []);
+const readProject = (id) => C.projectFromFiles(id, readTree(path.join(PROJECTS_DIR, id)));
+const allProjects = () => projectIds().map(readProject);
+/** Writes projects/<id>/project.json. Never touches a folder that exists. */
+function createProject(data) {
+  const p = C.newProject(data);
+  if (fs.existsSync(path.join(PROJECTS_DIR, p.id))) throw new Error('Already exists: projects/' + p.id);
+  const errors = C.lintProject(loadCommon(), p).filter((i) => i.level === 'error');
+  if (errors.length) throw new Error(errors.map((i) => i.msg).join(' '));
+  C.projectToFiles(p).forEach((f) => writeOut(PROJECTS_DIR, `${p.id}/${f.path}`, f.content));
+  return p.id;
+}
+/** Changes project.json with the data of the app's form. */
+function updateProject({ project, base, data }) {
+  if (!projectIds().includes(project)) throw new Error('Project not found: ' + project);
+  writeOut(PROJECTS_DIR, project + '/project.json', C.editProject(loadCommon(), readProject(project), data, base));
+  return project;
+}
+/** Moves a project's own item to library/ and adds it to the project's `uses`. `notes` are the ones the person confirmed. */
+function shareItem({ project, key, notes }) {
+  const plan = C.planShare(loadCommon(), allProjects(), String(project || ''), String(key || ''));
+  if (plan.blockers.length) throw new Error(plan.blockers.join(' '));
+  if (JSON.stringify(plan.notes) !== JSON.stringify(notes || [])) throw new Error('The files have changed since this page was loaded. Reload it and try again.');
+  const file = C.pathFor(plan.item);
+  const rel = plan.item.type === 'skill' ? path.dirname(file) : file;
+  const from = path.join(PROJECTS_DIR, project, rel); const to = path.join(LIB_DIR, rel);
+  if (!fs.existsSync(from)) throw new Error(`projects/${project}/${rel} not found: the item is in another subfolder. Move it by hand.`);
+  if (fs.existsSync(to)) throw new Error('Already exists: library/' + rel);
+  fs.mkdirSync(path.dirname(to), { recursive: true });
+  fs.renameSync(from, to);
+  try { writeOut(PROJECTS_DIR, project + '/project.json', plan.manifest); } catch (e) { fs.renameSync(to, from); throw e; }
+  return 'library/' + rel;
+}
+/** The project of --project, or null. Stops when it does not exist or cannot be read. */
+function currentProject() {
+  if (flags.project === undefined) return null;
+  if (!projectIds().includes(flags.project)) die(`Project not found: ${flags.project === true ? '(give an id)' : flags.project}. Use: node cli/aic.mjs projects`);
+  const p = readProject(flags.project);
+  if (p.problem) die(`projects/${p.id}: ${p.problem}`);
+  return p;
+}
+/** The common library or, with --project, what that project sees. */
+function loadLib() {
+  const project = currentProject();
+  return project ? C.projectLib(loadCommon(), project) : loadCommon();
+}
+/** What the app sees: the common library or one project of this server. Throws when the project does not exist. */
+function libOf(project) {
+  if (!project) return loadLib();
+  if (!projectIds().includes(project)) throw new Error('Project not found: ' + project);
+  return C.projectLib(loadCommon(), readProject(project));
+}
 /** Hook items by id from the library on disk (deprecated ones are skipped). */
-function libHooks(ids) {
+function libHooks(ids, lib) {
   if (!ids || !ids.length) return [];
-  const L = C.indexLib(loadLib());
+  const L = C.indexLib(lib || loadLib());
   return ids.map((id) => L.get('hook', id)).filter((hk) => hk && hk.status !== 'deprecated');
 }
 /** Relative paths of the text files under `base` (ignored folders skipped); with binary, the other files too. */
@@ -341,6 +394,7 @@ function logAgentEvent(t0) {
     console.log(e.kind === 'warn' ? c.y(line) : e.kind === 'tool' ? line : c.dim(line));
   };
 }
+const READ_ONLY_NOTE = '\n\n---\nThis run is read-only: you cannot write files or run commands, so do not try. The input files and the previous results are already included above; their names are not paths on this disk. Put the complete deliverable, with every requested file in its own block, in your final answer.';
 const AGENTIC_NOTE = '\n\n---\nYou are working inside the current repository and can use your tools (read/edit files, run commands). When you finish this step, answer with the complete step deliverable in Markdown.';
 function makeLLM(provider, runDir, lib) {
   if (flags.model === true || (flags['force-model'] && !flags.model)) die('Pass the model: --model <model> [--force-model]');
@@ -399,8 +453,8 @@ async function callProvider(provider, model, composed, info, opts) {
     case 'copilot': case 'claude-code': case 'codex': {
       const kind = provider === 'claude-code' ? 'claude' : provider;
       const envArgs = process.env[{ copilot: 'AIC_COPILOT_ARGS', claude: 'AIC_CLAUDE_ARGS', codex: 'AIC_CODEX_ARGS' }[kind]];
-      const inv = agentInvocation(kind, { system: composed.system, prompt: composed.user + (isolated ? '' : AGENTIC_NOTE), model,
-        allowAll: !isolated && envArgs === undefined, extra: envArgs && !isolated ? envArgs.split(/\s+/).filter(Boolean) : [], hooks: libHooks(composed.hooks), attachments: composed.attachments });
+      const inv = agentInvocation(kind, { system: composed.system, prompt: composed.user + (isolated ? '' : flags['read-only'] ? READ_ONLY_NOTE : AGENTIC_NOTE), model,
+        allowAll: !isolated && !flags['read-only'] && envArgs === undefined, extra: envArgs && !isolated && !flags['read-only'] ? envArgs.split(/\s+/).filter(Boolean) : [], hooks: libHooks(composed.hooks), attachments: composed.attachments });
       const term = isolated ? () => {} : logAgentEvent(Date.now());
       const empty = isolated ? fs.mkdtempSync(path.join(os.tmpdir(), 'aic-eval-')) : null;
       const run = runAgent(kind, inv, { cwd: empty || (flags.cwd ? path.resolve(flags.cwd) : process.cwd()), onEvent: (e) => { term(e); if (e.type === 'log' && info.log) info.log(e); } });
@@ -425,7 +479,7 @@ ${c.b('Usage')}  node cli/aic.mjs <command> [options]
                                    Targets: copilot · m365 · claude · cursor · generic
   ${c.cy('runbook')} <workflow> [--flavor copilot|claude|m365|generic]
                                    Print the E2E runbook of a workflow
-  ${c.cy('run')} <workflow> [--input key=value ...] [--provider p] [--model m] [--force-model] [--auto-approve] [--cwd dir] [--write-files dir]
+  ${c.cy('run')} <workflow> [--input key=value ...] [--provider p] [--model m] [--force-model] [--auto-approve] [--cwd dir] [--write-files dir] [--read-only]
                                    Run a workflow end to end. Output files go to runs/<run>/files/;
                                    ✔ Check nodes run their command in --cwd (default .);
                                    --write-files also writes them into <dir> (e.g. your repository)
@@ -438,6 +492,8 @@ ${c.b('Usage')}  node cli/aic.mjs <command> [options]
                                    environment are ignored unless --use-api-keys)
                                    --model is used by the steps without a preferred model (step > prompt > agent);
                                    --force-model uses it in every step
+                                   --read-only: agents cannot edit files or run commands (checks still run). Use it when
+                                   they read documents from others
                                    Exit code: 0 completed · 1 error · 2 waiting for a human review (no terminal)
   ${c.cy('eval')} <skill> [--provider p] [--model m] [--judge-model m] [--target 90] [--repeat 1]
                                    Score a skill over its cases (skills/<id>/evals/evals.json), with and without it.
@@ -461,10 +517,14 @@ ${c.b('Usage')}  node cli/aic.mjs <command> [options]
                                    Claude Code, Codex): the app runs and generates with your subscription login.
                                    --copilot-bin/--claude-bin/--codex-bin <path> · --use-api-keys to keep API keys
   ${c.cy('new')} <type> "<name>"               Create an item from a template
+  ${c.cy('projects')}                         List the projects (squads) in projects/
+  ${c.cy('new project')} "<name>"              Create projects/<id>/project.json
   ${c.cy('agents-md')}                        Regenerate the framework AGENTS.md (for agents working in this repo)
 
 ${c.b('Global options')}
-  --lib <dir>    Library folder (default ./library)
+  --lib <dir>    Library folder (default ./library). Projects are read from the projects/ folder next to it
+  --project <id> Work as one squad: its pieces, the common ones it uses and what they need.
+                 For list, lint, export, runbook, run, resume and new
 
 ${c.b('Examples')}
   node cli/aic.mjs export copilot --out ../my-repo
@@ -472,7 +532,10 @@ ${c.b('Examples')}
   node cli/aic.mjs run bugfix --input symptoms="…" --provider codex --auto-approve
 `;
 
+const PROJECT_COMMANDS = ['list', 'lint', 'export', 'runbook', 'run', 'resume', 'new'];
 async function main() {
+  // The other commands write in the common library: ignoring the flag there would do the wrong thing in silence
+  if (flags.project !== undefined && !PROJECT_COMMANDS.includes(cmd)) die(`«${cmd}» does not support --project yet (${PROJECT_COMMANDS.join(', ')})`);
   switch (cmd) {
     case 'help': case '-h': case '--help': console.log(HELP); break;
 
@@ -483,17 +546,32 @@ async function main() {
         const items = lib.items.filter((i) => i.type === t);
         if (!items.length) return;
         console.log('\n' + c.b(`${C.TYPES[t].icon} ${C.TYPES[t].label} (${items.length})`));
-        items.forEach((i) => console.log(`  ${c.cy(i.id.padEnd(28))} ${i.name} ${c.dim('· ' + [i.status, i.author, i.area].filter(Boolean).join(' · '))}`));
+        items.forEach((i) => console.log(`  ${c.cy(i.id.padEnd(28))} ${i.name} ${c.dim('· ' + [i.status, i.author, i.area].filter(Boolean).join(' · '))}${i._project ? c.m(i._replaces ? ' · replaces the common one' : ' · own') : ''}`));
       });
       console.log();
       break;
     }
 
+    case 'projects': {
+      const common = loadCommon();
+      const ids = projectIds();
+      if (!ids.length) console.log('No projects yet. Create one with: node cli/aic.mjs new project "<name>"');
+      ids.forEach((id) => {
+        const p = readProject(id);
+        if (p.problem) { console.log(`${c.cy(id.padEnd(20))} ${c.r('✖ ' + p.problem)}`); return; }
+        console.log(`${c.cy(id.padEnd(20))} ${c.b(p.name)} ${c.dim('· ' + [p.area, p.owners.join(', '), `${p.items.length} own`, `${C.projectLib(common, p).items.length} of ${common.items.length} items in total`].filter(Boolean).join(' · '))}`);
+      });
+      break;
+    }
+
     case 'lint': {
       const lib = loadLib();
-      const issues = C.lint(lib);
+      const project = currentProject();
+      // Without --project, the common library and every project: a change in the first can break the others
+      const issues = project ? C.lintProject(loadCommon(), project)
+        : [...C.lint(lib), ...projectIds().flatMap((id) => C.lintProject(lib, readProject(id)).map((i) => (i.type === 'project' ? i : Object.assign({}, i, { where: id }))))];
       const col = { error: c.r, warn: c.y, info: c.cy };
-      issues.forEach((i) => console.log(`${col[i.level]((i.level.toUpperCase()).padEnd(6))} ${c.b(i.type + ':' + i.id)} ${i.msg}`));
+      issues.forEach((i) => console.log(`${col[i.level]((i.level.toUpperCase()).padEnd(6))} ${c.b((i.where ? i.where + ' › ' : '') + i.type + ':' + i.id)} ${i.msg}`));
       const e = issues.filter((i) => i.level === 'error').length;
       console.log(`\n${lib.items.length} items · ${e ? c.r(e + ' errors') : c.g('0 errors')} · ${issues.filter((i) => i.level === 'warn').length} warnings · ${issues.filter((i) => i.level === 'info').length} suggestions`);
       process.exit(e ? 1 : 0);
@@ -502,16 +580,20 @@ async function main() {
 
     case 'bundle': {
       const lib = loadLib();
-      fs.writeFileSync(path.join(LIB_DIR, 'library.bundle.js'), C.serializeBundle(lib));
-      console.log(c.g('✔') + ` library.bundle.js regenerated (${lib.items.length} items)`);
+      fs.writeFileSync(path.join(LIB_DIR, 'library.bundle.js'), C.serializeBundle(lib, allProjects()));
+      console.log(c.g('✔') + ` library.bundle.js regenerated (${lib.items.length} items, ${projectIds().length} projects)`);
       break;
     }
 
     case 'export': {
+      const project = currentProject();
+      if (project && flags.tag) die('Use --project or --tag, not both');
       const lib = loadLib();
-      let targets = pos.length ? pos : ['copilot'];
+      let targets = pos.length ? pos : project && project.targets.length ? project.targets : ['copilot'];
+      const unknown = targets.filter((t) => t !== 'all' && !C.EXPORTERS[t]);
+      if (project && unknown.length) die('Unknown target: ' + unknown.join(', '));
       if (targets.includes('all')) targets = Object.keys(C.EXPORTERS);
-      const out = path.resolve(flags.out || path.join(ROOT, 'dist'));
+      const out = path.resolve(flags.out || path.join(ROOT, 'dist', project ? project.id : ''));
       const files = C.exportTargets(lib, targets, { tag: flags.tag });
       files.forEach((f) => writeOut(out, f.path, f.icon ? iconPng(f.icon) : f.content));
       console.log(c.g('✔') + ` ${files.length} files (${targets.join(', ')}) → ${out}`);
@@ -570,7 +652,7 @@ async function main() {
       });
       console.log(`\n${c.b('▶ ' + wf.name)} ${c.dim('· provider ' + provider + ' · ' + path.relative(process.cwd(), runDir))}`);
       // What `resume` needs to go on under the same conditions
-      const settings = { provider, model: flags.model || '', forceModel: !!flags['force-model'], cwd: path.resolve(flags.cwd || '.'), contextDir: ctxBase, inlineContext: !!flags['inline-context'], writeFiles: writeTo || '' };
+      const settings = { project: flags.project || '', provider, model: flags.model || '', forceModel: !!flags['force-model'], cwd: path.resolve(flags.cwd || '.'), contextDir: ctxBase, inlineContext: !!flags['inline-context'], writeFiles: writeTo || '', readOnly: !!flags['read-only'] };
       let decision = saved && saved.decision; // answers only the review that was waiting, not the next ones
       const decided = () => { const d = decision; decision = null; return d; };
       let n = saved ? saved.run.steps.length - 1 : 0;
@@ -658,13 +740,21 @@ async function main() {
 
     case 'new': {
       const type = pos[0]; const name = pos.slice(1).join(' ');
-      if (!C.TYPES[type] || !name) die('Usage: new <type> "<name>"');
+      if (type === 'project' && name) {
+        if (flags.project !== undefined) die('A project cannot be inside another one');
+        let id; try { id = createProject({ name, targets: ['copilot'] }); } catch (e) { die(e.message); }
+        console.log(`${c.g('✔')} Created projects/${id}/project.json\n  Fill in «owners» and «uses» (e.g. "workflow:bugfix"), then: node cli/aic.mjs list --project ${id}`);
+        break;
+      }
+      if (!C.TYPES[type] || !name) die('Usage: new <type|project> "<name>"');
+      const project = currentProject();
+      const base = project ? path.join(PROJECTS_DIR, project.id) : LIB_DIR;
       const it = C.newItem(type, { id: C.slugify(name), name, description: 'TODO: describe when to use it.', body: type === 'hook' ? '#!/usr/bin/env bash\nset -euo pipefail\ninput="$(cat)"\n# TODO: exit 0 when it does not apply; exit 2 with a reason on stderr to block\nexit 0\n' : '# ' + name + '\n\nTODO\n' }, { lib: loadLib() });
       const f = C.itemToFile(it);
-      const full = path.join(LIB_DIR, f.path);
+      const full = path.join(base, f.path);
       if (fs.existsSync(full)) die('Already exists: ' + f.path);
-      writeOut(LIB_DIR, f.path, f.content);
-      console.log(c.g('✔') + ' Created library/' + f.path);
+      writeOut(base, f.path, f.content);
+      console.log(c.g('✔') + ` Created ${project ? 'projects/' + project.id : 'library'}/${f.path}`);
       break;
     }
 
@@ -711,7 +801,9 @@ async function prepareResume() {
     decision = { option: flags.option };
   }
   const s = run.settings || {};
-  const from = { provider: s.provider, model: s.model, 'force-model': s.forceModel, cwd: s.cwd, 'context-dir': s.contextDir, 'inline-context': s.inlineContext, 'write-files': s.writeFiles };
+  if (flags.project !== undefined && flags.project !== (s.project || '')) die(s.project ? `This run belongs to the project «${s.project}»` : 'This run does not belong to a project');
+  if (s.project) flags.project = s.project;
+  const from = { provider: s.provider, model: s.model, 'force-model': s.forceModel, cwd: s.cwd, 'context-dir': s.contextDir, 'inline-context': s.inlineContext, 'write-files': s.writeFiles, 'read-only': s.readOnly };
   Object.keys(from).forEach((k) => { if (flags[k] === undefined && from[k]) flags[k] = from[k]; });
   if (flags.cwd && !fs.existsSync(flags.cwd)) die(`The working folder of that run no longer exists: ${flags.cwd}. Pass --cwd <folder>`);
   const own = reviews.scheduleOf(dir);
@@ -794,7 +886,7 @@ function saveSkill(lib, next) {
   if (errors.length) die('The new version does not pass lint and was not saved:\n  ' + errors.map((e) => e.msg).join('\n  '));
   const file = C.itemToFile(next);
   writeOut(LIB_DIR, file.path, file.content);
-  fs.writeFileSync(path.join(LIB_DIR, 'library.bundle.js'), C.serializeBundle(loadLib()));
+  fs.writeFileSync(path.join(LIB_DIR, 'library.bundle.js'), C.serializeBundle(loadCommon(), allProjects()));
   console.log(c.g('✔') + ` ${path.relative(process.cwd(), path.join(LIB_DIR, file.path))} saved${next.version ? ' · version ' + next.version : ''}`);
 }
 async function skillLab(mode) {
@@ -950,6 +1042,17 @@ function serve() {
           return json(res, 200, { ok: true, item: body.action === 'delete' ? null : schedules.info(id) });
         } catch (e) { return json(res, 400, { error: e.message }); }
       }
+      // Changes in projects/ from the app when it has no folder connected
+      const change = { '/api/projects': [createProject, 'project created'], '/api/projects/edit': [updateProject, 'project edited'], '/api/projects/share': [shareItem, 'item shared'] }[url.pathname];
+      if (change) {
+        try {
+          if (req.method !== 'POST' || !String(req.headers['content-type'] || '').startsWith('application/json')) return json(res, 415, { error: 'JSON required' });
+          const id = change[0](JSON.parse(await readBody(req)));
+          fs.writeFileSync(path.join(LIB_DIR, 'library.bundle.js'), C.serializeBundle(loadCommon(), allProjects()));
+          console.log(c.m('👥') + ` ${change[1]} ` + c.b(id));
+          return json(res, 200, { ok: true, id });
+        } catch (e) { return json(res, 400, { error: e.message }); }
+      }
       // Folder browser for the per-run working folder: lists subfolder names only (no files, no contents)
       if (url.pathname === '/api/dirs' && req.method === 'GET') {
         const dir = path.resolve(defCwd, url.searchParams.get('path') || '.');
@@ -966,7 +1069,8 @@ function serve() {
         if (!String(req.headers['content-type'] || '').startsWith('application/json')) return json(res, 415, { error: 'JSON required' });
         let body;
         try { body = JSON.parse(await readBody(req)); } catch (e) { return json(res, 400, { error: 'Invalid JSON' }); }
-        const wf = loadLib().items.find((i) => i.type === 'workflow' && i.id === String(body.workflow || ''));
+        let lib; try { lib = libOf(body.project); } catch (e) { return json(res, 400, { error: e.message }); }
+        const wf = lib.items.find((i) => i.type === 'workflow' && i.id === String(body.workflow || ''));
         const node = wf && wf.nodes.find((n) => n.id === String(body.node || '') && n.type === 'check');
         if (!node || !String(node.command || '').trim()) return json(res, 404, { error: `Check «${body.node}» of workflow «${body.workflow}» not found in ${path.relative(process.cwd(), LIB_DIR) || 'library'}. Save the workflow first.` });
         const cwd = path.resolve(defCwd, String(body.cwd || '.'));
@@ -999,7 +1103,7 @@ function serve() {
         if (!String(body.prompt || '').trim()) return json(res, 400, { error: 'Empty prompt' });
         // Hooks come by id and are read from this server's library: the page never sends scripts to run
         const ids = Array.isArray(body.hooks) ? body.hooks.map(String) : [];
-        const hooks = libHooks(ids);
+        let hooks; try { hooks = libHooks(ids, libOf(body.project)); } catch (e) { return json(res, 400, { error: e.message }); }
         const atts = (Array.isArray(body.attachments) ? body.attachments : []).filter((a) => a && typeof a === 'object' && typeof a.data === 'string')
           .map((a) => C.attachment(String(a.path || 'file'), Math.floor(a.data.length * 3 / 4), a.data, a.mime ? String(a.mime) : undefined));
         const lim = C.limitAttachments(atts);
@@ -1031,6 +1135,14 @@ function serve() {
         return;
       }
       return json(res, 404, { error: 'Not found' });
+    }
+    // The bundle is built on the fly: the app shows what is on disk, also projects just created with the CLI
+    if (url.pathname === '/library/library.bundle.js') {
+      try {
+        const text = C.serializeBundle(loadCommon(), allProjects());
+        res.writeHead(200, { 'content-type': MIME['.js'] || 'text/javascript; charset=utf-8', 'cache-control': 'no-cache' });
+        return res.end(text);
+      } catch (e) { console.error(c.y('⚠ bundle: ' + e.message)); /* serve the saved one */ }
     }
     // static files
     let rel = decodeURIComponent(url.pathname);

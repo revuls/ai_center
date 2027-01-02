@@ -21,6 +21,8 @@
 
 Ready to make it yours? See [Build your company's library from scratch](#build-your-companys-library-from-scratch).
 
+To run workflows with your agent CLIs too, open **`ai-center.command`** (double click on macOS, `./ai-center.command` on Linux): it starts the local server and opens the browser. Needs Node 18+. The AI works in `workspace/`, which Git ignores: put or clone there what it should work on, or pick another **Working folder** in the runner. To run *New agent or skill*, pick the AI Center folder itself, because it writes in `library/`.
+
 > Firefox/Safari: the app works in read-only mode; changes are kept as browser drafts and you can download them as a ZIP.
 
 ## Build your company's library from scratch
@@ -188,6 +190,20 @@ Requires Node 18+. No dependencies (`npm` is not needed; `package.json` only add
 - The app regenerates `library/library.bundle.js` automatically: whoever opens `index.html` **without connecting the folder** (e.g. from OneDrive/SharePoint) sees the up-to-date library in read-only mode.
 - CI included (`.github/workflows/ai-center.yml`): validates the library and checks the bundle is up to date.
 
+## Projects: one per squad
+
+With many teams, nobody needs the whole library. A project in `projects/<id>/` selects what a squad uses from the common library and adds its own pieces:
+
+```bash
+node cli/aic.mjs projects                                              # which ones exist
+node cli/aic.mjs new project "Payments"                                # create one
+node cli/aic.mjs list --project payments                               # what that squad sees
+node cli/aic.mjs export copilot --project payments --out ../payments-api
+node cli/aic.mjs run bugfix --project payments --input symptoms="…" --provider copilot --cwd ../payments-api
+```
+
+`payments` and `people` are fictional examples. In the app, choose the project in the selector at the top: the library, runs, exports and health show only what that squad uses. **➕ New project…**, in the same selector, creates one: pick the common pieces and what they need comes along. **Share**, on a squad's own piece, moves it to the common library so that others can use it. **Edit project**, next to its name, changes its pieces, owners and targets. The pieces themselves are read-only in the app while a project is selected: edit a squad's own ones as files or with the CLI, then run `node cli/aic.mjs bundle` (the local server always shows the current files). Projects organize, they do not restrict access: anyone who can read the repository sees them all. Format and rules in [docs/FORMAT.md](docs/FORMAT.md#-project--projectsidprojectjson).
+
 ## Structure
 
 ```text
@@ -195,7 +211,10 @@ index.html                 ← the app (open it with a double click)
 assets/css, assets/js      ← app code (no dependencies)
   js/core.js               ← core shared by app + CLI: format, workflow engine, exporters
 cli/aic.mjs                ← CLI
+ai-center.command          ← starts the local server and opens the app
+workspace/                 ← where the AI works when you use the launcher (ignored by Git)
 library/                   ← ⭐ your framework: everything in files
+projects/                  ← one folder per squad: what it uses and its own pieces
 runs/                      ← run reports (ignored by Git by default)
 docs/FORMAT.md             ← file specification
 AGENTS.md                  ← guide for agents working in this repo

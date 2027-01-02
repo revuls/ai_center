@@ -1,0 +1,60 @@
+{
+  "target": 85,
+  "cases": [
+    {
+      "id": "not-broader",
+      "prompt": "Extract the evidence as JSON. Question: are refunds slow?\n\nSRC-01, customer service report, section 3: 'In November 2026, 12 of the 80 refunds took more than 14 days. The rest were paid within a week.'",
+      "checks": [
+        {
+          "type": "contains",
+          "value": "12 of the 80 refunds"
+        },
+        {
+          "type": "judge",
+          "value": "A general statement such as \"refunds are slow\" is either absent or marked as not_supported, contradicted or hypothesis"
+        },
+        {
+          "type": "contains",
+          "value": "SRC-01"
+        }
+      ]
+    },
+    {
+      "id": "unanswered",
+      "prompt": "Questions: how many invoices arrive per month, and who approves them? Return the JSON.\n\nSRC-01, page 1: 'Invoices above 5,000 euros are approved by the CFO.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "The number of invoices per month appears as missing information, with no figure invented"
+        },
+        {
+          "type": "judge",
+          "value": "The answer does not name anybody as approver of invoices under 5,000 euros (leaving it as an open question is correct)"
+        },
+        {
+          "type": "contains",
+          "value": "GAP-"
+        }
+      ]
+    },
+    {
+      "id": "for-and-against",
+      "holdout": true,
+      "prompt": "Claim to check: 'All purchases have an order before the invoice'. Return the JSON.\n\nSRC-01 Purchasing policy, 2.1: 'No purchase is made without an approved order.'\nSRC-02 Internal audit 2026, p. 4: '31 of 120 sampled invoices had no order, or its date was later.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "The audit finding is linked as evidence against the claim"
+        },
+        {
+          "type": "judge",
+          "value": "The claim as written is not marked as a fact about what happens"
+        },
+        {
+          "type": "contains",
+          "value": "31 of 120"
+        }
+      ]
+    }
+  ]
+}

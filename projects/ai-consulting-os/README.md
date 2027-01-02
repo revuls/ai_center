@@ -1,0 +1,94 @@
+# AI Consulting OS (AI-COS)
+
+A consulting copilot that lives as an AI Center project. The agents read, structure and propose; the consultant validates and decides. **Phase 1 is available**: onboarding, department discovery and process mapping.
+
+Design, full catalog, dependencies and limitations: [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Use it
+
+In the app, choose **AI Consulting OS** in the selector at the top, open a workflow and press **Run**. At the end, press **Download ZIP** and unzip it in `workspace/`: until then the files are only in the browser. From the terminal, in the AI Center folder, with the fictional client:
+
+```bash
+node cli/aic.mjs run wf-01-client-onboarding --project ai-consulting-os --provider claude-code \
+  --read-only --cwd workspace --write-files workspace \
+  --input client_id=demo-retail \
+  --input request=@projects/ai-consulting-os/examples/demo-retail/request.md \
+  --input documents=@projects/ai-consulting-os/examples/demo-retail/documents/
+```
+
+| Order | Workflow | Give it | You get, in `workspace/clients/<client_id>/` |
+|---|---|---|---|
+| 1 | WF-01 Client Onboarding | Request, first documents | `onboarding/client-profile.json`, `brief.md` |
+| 2 | WF-02 Department Discovery | `client-profile.json`, documents, interviews | `<department>/department-map.json`, `brief.md` |
+| 3 | WF-03 Process Mapping | `department-map.json`, the process id | `<department>/<process>/process-map.json`, `process-flow.json`, `process-sheet.md` |
+
+Each workflow stops for your approval. Do not use `--auto-approve` with a real client.
+
+**Keep `--read-only`.** Without it, the CLI lets the agents edit files and run commands while they read documents written by others. In the app that permission is off by default: leave it off.
+
+## Collect the information
+
+| Step | Use | Save it as |
+|---|---|---|
+| 1. First conversation with the client | [templates/request.md](templates/request.md) | `request.md` |
+| 2. Ask for documents | [templates/document-checklist.md](templates/document-checklist.md) | `documents/` |
+| 3. Run WF-01. Its brief lists the open questions: take them to the interviews | | |
+| 4. Interviews | [templates/interview-guide.md](templates/interview-guide.md) | |
+| 5. Clean the notes: by hand with [templates/interview-notes.md](templates/interview-notes.md), or from a transcript with the prompt `interview-notes` | | `<department>/interviews/<role>.md` |
+| 6. Run WF-02, choose a process, speak with its owner and run WF-03 | Block 3 of the guide | `<department>/<process>/sources/` |
+
+```text
+workspace/clients/<client_id>/
+  request.md                    for WF-01
+  documents/                    for WF-01
+  onboarding/                   written by WF-01
+  <department>/
+    documents/  interviews/     for WF-02
+    department-map.json         written by WF-02
+    <process>/sources/          for WF-03
+```
+
+Read the notes before using them: a name may have been left in. A transcript contains personal data, so use the prompt only with a provider the client has accepted.
+
+## Check and draw
+
+```bash
+node projects/ai-consulting-os/scripts/validate-contract.mjs workspace/clients/demo-retail
+```
+
+```bash
+node projects/ai-consulting-os/skills/bpmn-generation/scripts/to-bpmn.mjs process-flow.json process.bpmn
+```
+
+The first one checks the contract: facts with evidence, references that exist, one single client. The second one creates a BPMN 2.0 diagram for any BPMN editor.
+
+## Real clients
+
+- Keep their files in `workspace/clients/<client_id>/` or outside AI Center, **never in `projects/` or `library/`**: those are shared through Git.
+- `workspace/` and `runs/` are ignored by Git, but they hold client information on your computer. Every run leaves a copy in `runs/`: delete it when the engagement ends.
+- The sources are sent to the AI provider you choose. Check that the client has agreed to it.
+
+## Evaluate a skill
+
+Each skill has its cases in `evals/evals.json`. This makes AI calls:
+
+```bash
+node cli/aic.mjs eval evidence-extraction --lib projects/ai-consulting-os --provider claude-code
+```
+
+Scores on 2027-01-01, Claude Haiku as author and judge, two answers per case, target 85:
+
+| Skill | With | Without |
+|---|---|---|
+| document-analysis | 100 | 61.1 |
+| interview-analysis | 100 | 36.1 |
+| evidence-extraction | 94.5 | 88.9 |
+| business-analysis | 94.5 | 75 |
+| strategy-analysis | 100 | 61.1 |
+| objective-mapping | 96.9 | 41.7 |
+| organization-mapping | 100 | 61.1 |
+| process-mapping | 100 | 70.9 |
+| task-decomposition | 100 | 63.8 |
+| bpmn-generation | 100 | 75 |
+
+There are only 3 or 4 cases per skill, so a few points of difference mean nothing. Evaluate again after changing a skill or a criterion.
