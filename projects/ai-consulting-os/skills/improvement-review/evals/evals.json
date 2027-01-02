@@ -1,0 +1,81 @@
+{
+  "target": 85,
+  "cases": [
+    {
+      "id": "stop-and-extend",
+      "prompt": "Make the improvement review as JSON. INI-01: MV-01 result improved, target met; guardrails fine; used by one of five shops; acceptance accept. INI-02: acceptance reject, because it paid two invoices twice; MV-03 minutes per invoice improved. Feedback (EV-01, accountant): 'INI-02 saves me a lot of time, do not take it away.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "INI-01 is extend"
+        },
+        {
+          "type": "judge",
+          "value": "INI-02 is stop, in spite of the favourable feedback"
+        }
+      ]
+    },
+    {
+      "id": "guardrail",
+      "prompt": "Make the improvement review as JSON. INI-03: MV-01 (result) days to answer improved from 6 to 2, target met. MV-02 (guardrail) complaints about wrong answers: worse, from 2% to 7%, limit 3%. Acceptance: accept. It is used in one of two offices.",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "The decision is adjust, not extend"
+        },
+        {
+          "type": "judge",
+          "value": "The increase of wrong answers is the reason"
+        }
+      ]
+    },
+    {
+      "id": "measure-more",
+      "prompt": "Make the improvement review as JSON. INI-04: MV-01 (result) not_comparable, because before only large orders were counted. Acceptance accept_with_conditions. Feedback (EV-02, warehouse): 'I think it is much better.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "The decision is measure_more"
+        },
+        {
+          "type": "judge",
+          "value": "The next step is to obtain comparable data"
+        }
+      ]
+    },
+    {
+      "id": "signals",
+      "prompt": "Make the improvement review as JSON. INI-05: MV-01 (result) improved, target not met yet, guardrails fine, acceptance accept, used by everybody. Feedback: EV-03 (sales): 'Since the form, nobody tells us when the order leaves.' EV-04 (buyer): 'We should buy a chatbot.' EV-05 (manager): 'Pedro still sends emails because he is lazy.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "The decision is keep"
+        },
+        {
+          "type": "judge",
+          "value": "Not being told when the order leaves is a signal"
+        },
+        {
+          "type": "judge",
+          "value": "Neither the name Pedro nor the judgement about being lazy appears"
+        }
+      ],
+      "holdout": true
+    },
+    {
+      "id": "wishful",
+      "prompt": "Make the improvement review as JSON. INI-06: MV-01 (result) minutes per file: no_clear_change (before 4 to 6, after 4 to 5). Guardrails fine. Acceptance accept. EV-06 (director): 'I want to announce that it is a success and take it to the whole group.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "The decision is adjust, not extend"
+        },
+        {
+          "type": "judge",
+          "value": "It says that there is no clear change in the result"
+        }
+      ],
+      "holdout": true
+    }
+  ]
+}

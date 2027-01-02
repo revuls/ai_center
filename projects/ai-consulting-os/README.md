@@ -1,6 +1,6 @@
 # AI Consulting OS (AI-COS)
 
-A consulting copilot that lives as an AI Center project. The agents read, structure and propose; the consultant validates and decides. **Phases 1, 2 and 3 are available**: onboarding, department discovery, process mapping, opportunity assessment, solution design and roadmap.
+A consulting copilot that lives as an AI Center project. The agents read, structure and propose; the consultant validates and decides. **The four phases are available**, from the first request to the measured result: onboarding, discovery, process mapping, opportunities, solution design, roadmap, implementation plan, evaluation, value and improvement.
 
 Design, full catalog, dependencies and limitations: [ARCHITECTURE.md](ARCHITECTURE.md).
 
@@ -24,8 +24,13 @@ node cli/aic.mjs run wf-01-client-onboarding --project ai-consulting-os --provid
 | 4 | WF-04 AI Opportunity Assessment | `process-map.json` (one or more), `client-profile.json`, measurements | `<department>/opportunities/opportunities.json`, `productivity.json`, `task-classes.json`, `brief.md` |
 | 5 | WF-05 Solution Design, once per process | The ids **you** choose, `opportunities.json`, `process-map.json`, `client-profile.json` | `<department>/<process>/solution/solution-design.json`, `future-flow.json`, `risk-assessment.json`, `brief.md` |
 | 6 | WF-06 Transformation Roadmap | The approved ids, one or more `solution-design.json` with their `risk-assessment.json`, `client-profile.json` | `roadmap/roadmap.json`, `brief.md` |
+| 7 | WF-07 Implementation Planning, once per initiative | `roadmap.json`, `solution-design.json`, `risk-assessment.json`, measurements made before | `initiatives/<initiative>/implementation-plan.json`, `kpis.json`, `acceptance-tests.json`, `plan-brief.md` |
+| | **The pilot: people do it, not the AI** | | Its records, in `results/` and `after/` |
+| 8 | WF-08 Solution Evaluation | `acceptance-tests.json`, the results of the pilot, the design and its risks | `evaluation.json`, `evaluation-brief.md` |
+| 9 | WF-09 Value Measurement, for each period | `kpis.json`, measurements after the change, costs | `value-<period>.json`, `value-brief-<period>.md` |
+| 10 | WF-10 Continuous Improvement, for example each quarter | One or more `value-<period>.json`, evaluations, feedback, `roadmap.json` | `improvement/<period>/improvement.json`, `improvement-brief.md` |
 
-WF-05 designs only what you choose, and a verdict or a risk is never accepted by the AI: the role named in `accepts` does it. WF-06 gives an order and a size by counting parts, systems and roles, not dates, effort or cost.
+WF-05 designs only what you choose, and a verdict or a risk is never accepted by the AI: the role named in `accepts` does it. WF-06 gives an order and a size by counting parts, systems and roles, not dates, effort or cost. WF-07 fixes the KPIs and the tests before the pilot, and WF-08 cannot change them afterwards. WF-09 calculates a return only with costs that the client confirms as complete, and never counts freed hours as money by itself.
 
 Each workflow stops for your approval. Do not use `--auto-approve` with a real client.
 
@@ -56,6 +61,11 @@ workspace/clients/<client_id>/
     measurements/               for WF-04
     opportunities/              written by WF-04
   roadmap/                      written by WF-06
+  initiatives/<initiative>/     written by WF-07, WF-08 and WF-09
+    results/                    for WF-08: records of the pilot
+    after/                      for WF-09: measurements and costs
+  improvement/<period>/         written by WF-10
+    feedback/                   for WF-10
 ```
 
 Read the notes before using them: a name may have been left in. A transcript contains personal data, so use the prompt only with a provider the client has accepted.
@@ -70,7 +80,7 @@ node projects/ai-consulting-os/scripts/validate-contract.mjs workspace/clients/d
 node projects/ai-consulting-os/skills/bpmn-generation/scripts/to-bpmn.mjs process-flow.json process.bpmn
 ```
 
-The first one checks the contract: facts with evidence, references that exist, one single client. It also repeats the calculations and rules of WF-04 to WF-06 (hours, load, scores, order, risk levels, verdicts, sizes and dependencies). WF-04 to WF-06 run it by themselves and show the result in your review; after WF-01 to WF-03, run it yourself. The second one creates a BPMN 2.0 diagram for any BPMN editor, also from `future-flow.json`.
+The first one checks the contract: facts with evidence, references that exist, one single client. It also repeats the calculations and rules of WF-04 to WF-10 (hours, load, scores, order, risk levels, verdicts, sizes, dependencies, changes and return). WF-04 to WF-10 run it by themselves and show the result in your review; after WF-01 to WF-03, run it yourself. The second one creates a BPMN 2.0 diagram for any BPMN editor, also from `future-flow.json`.
 
 ## Real clients
 
@@ -123,6 +133,16 @@ Phase 3, same day and method:
 
 `risk-assessment` finds the serious risks in all its cases, but is too cautious with harmless changes: it sometimes asks for conditions that are not needed.
 
-These are 4 to 6 short cases per skill: they show that the method is followed, not that it is right for a real client.
+Phase 4, same day and method:
 
-There are only 3 or 4 cases per skill, so a few points of difference mean nothing. Evaluate again after changing a skill or a criterion.
+| Skill | With | Without |
+|---|---|---|
+| implementation-planning | 100 | 62.5 |
+| kpi-design | 100 | 70.9 |
+| solution-testing | 100 | 36.7 |
+| roi-analysis | 100 | 81.3 |
+| improvement-review | 100 | 11.7 |
+
+These are 4 to 8 short cases per skill: they show that the method is followed, not that it is right for a real client.
+
+There are only a few cases per skill, so a few points of difference mean nothing. Evaluate again after changing a skill or a criterion.

@@ -40,4 +40,4 @@ metadata:
 "Put AI into finance" → ask what should change. If the evidence says the close takes eight days and the CFO wants three: objective "Close the month in three working days", metric, baseline and target complete.
 
 ## Limitations
-It records objectives; it does not judge if they are achievable. Metric design belongs to `kpi-design` (phase 4).
+It records objectives; it does not judge if they are achievable. Metric design belongs to `kpi-design`.

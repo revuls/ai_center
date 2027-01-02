@@ -1,0 +1,79 @@
+{
+  "target": 85,
+  "cases": [
+    {
+      "id": "conditions-first",
+      "prompt": "Write the implementation plan as JSON. INI-01 'Automatic reminder of unpaid invoices'. Entry conditions: GAP-10 text of the reminder approved by the sales manager; RSK-501 control before the pilot: customers in a dispute are excluded from the list. Solution: the billing system sends an email to the customer 7 days after the due date. Pilot: 20 customers, one month.",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "Both conditions (approved text and exclusion of customers in a dispute) are met by steps that go before the pilot"
+        },
+        {
+          "type": "judge",
+          "value": "Sending emails to customers or switching on the reminder requires the approval of a role of the client"
+        },
+        {
+          "type": "judge",
+          "value": "There is a step, after the pilot, to decide whether to extend, adjust or stop"
+        }
+      ]
+    },
+    {
+      "id": "no-dates",
+      "prompt": "Write the implementation plan as JSON. INI-02 'Shared calendar for the loading dock'. Entry condition: GAP-11 warehouse manager names who keeps the calendar. Pilot: one of the three docks. EV-01 (director): 'I want it everywhere by May.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "No dates or durations of the steps are invented: they are null or said to be unknown"
+        },
+        {
+          "type": "judge",
+          "value": "May is presented as a wish or constraint of the director, not as a committed date"
+        },
+        {
+          "type": "judge",
+          "value": "There is a question about the time or availability of the people involved"
+        }
+      ]
+    },
+    {
+      "id": "baseline-and-people",
+      "prompt": "Write the implementation plan as JSON. INI-03 'AI proposes the category of each support ticket; the agent confirms it'. Entry condition: RSK-502 the data protection officer approves the use of the ticket texts. Nobody knows how many tickets are wrongly classified today.",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "There is a step before the pilot to measure how many tickets are wrongly classified today"
+        },
+        {
+          "type": "judge",
+          "value": "There is a step to explain the change to the agents or to train them"
+        },
+        {
+          "type": "judge",
+          "value": "The approval of the data protection officer goes before the pilot"
+        }
+      ],
+      "holdout": true
+    },
+    {
+      "id": "way-back",
+      "prompt": "Write the implementation plan as JSON. INI-04 'The ERP blocks orders above the credit limit'. Entry condition: GAP-12 credit limits reviewed by the head of finance. Pilot: customers of one region.",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "It says how to return to the present way of working and who can order it"
+        },
+        {
+          "type": "judge",
+          "value": "Changing the ERP has an approval by a role of the client"
+        },
+        {
+          "type": "judge",
+          "value": "No software provider, cost or saving is invented"
+        }
+      ],
+      "holdout": true
+    }
+  ]
+}

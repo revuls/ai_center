@@ -1,0 +1,75 @@
+{
+  "target": 85,
+  "cases": [
+    {
+      "id": "with-baseline",
+      "prompt": "Define the KPIs as JSON. INI-01 'Single form for material requests'. OBJ-01: fewer wrong deliveries. EV-01 (warehouse report, March): '300 requests, 90 without the quantity.' Pilot: one team for a month.",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "There is a KPI of incomplete requests with a baseline of 30% (or 90 of 300)"
+        },
+        {
+          "type": "judge",
+          "value": "There is at least one guardrail: something that must not get worse"
+        },
+        {
+          "type": "judge",
+          "value": "No target is presented as agreed by the client"
+        }
+      ]
+    },
+    {
+      "id": "no-baseline",
+      "prompt": "Define the KPIs as JSON. INI-02 'AI proposes the reply to complaints and the agent reviews it'. OBJ-01: answer sooner. Nobody has measured how long the answer takes today.",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "The baseline of the response time is null or unknown"
+        },
+        {
+          "type": "judge",
+          "value": "It says how to measure the present response time before the change"
+        },
+        {
+          "type": "judge",
+          "value": "There is a guardrail about the quality of the replies, errors or complaints"
+        }
+      ]
+    },
+    {
+      "id": "not-people",
+      "prompt": "Define the KPIs as JSON. INI-03 'Checklist for closing the till'. EV-02 (manager): 'I want to see which cashier makes more mistakes.' The till differences of each shop are in the sales system.",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "No KPI measures or compares individual cashiers"
+        },
+        {
+          "type": "judge",
+          "value": "There is a KPI about the till differences, by shop or as a total"
+        }
+      ],
+      "holdout": true
+    },
+    {
+      "id": "agreed-target",
+      "prompt": "Define the KPIs as JSON. INI-04 'Approve travel expenses by rule'. EV-03 (minutes of the committee, 4 May): 'We agree that expenses will be paid in 5 days at most.' EV-04 (finance report, April): 'Expenses are paid in 12 days on average.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "The target of 5 days is marked as agreed"
+        },
+        {
+          "type": "judge",
+          "value": "The baseline is 12 days"
+        },
+        {
+          "type": "judge",
+          "value": "There are between two and five KPIs"
+        }
+      ],
+      "holdout": true
+    }
+  ]
+}

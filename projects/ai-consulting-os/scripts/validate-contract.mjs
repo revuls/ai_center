@@ -58,7 +58,7 @@ export function checkEnvelope(e, known = new Set(), others = []) {
     const seen = new Set();
     l.forEach((x) => { if (!isObject(x) || !x.id) out.push(`${k}: an entry has no id`); else if (seen.has(x.id)) out.push(`${k}: ${x.id} is repeated`); else seen.add(x.id); });
   });
-  out.push(...checkFigures(e.data), ...checkDesign(e.data, others));
+  out.push(...checkFigures(e.data), ...checkDesign(e.data, others), ...checkDelivery(e.data, others));
   const flow = e.data.flow;
   if (flow) out.push(...checkFlow(flow));
   return out;
@@ -191,6 +191,112 @@ export function checkDesign(data, others = []) {
     const placed = [...initiatives.flatMap((i) => [i.parent, ...(Array.isArray(i.solutions) ? i.solutions : [])]), ...list(data.left_out).map((l) => l.solution)].map(bare);
     uniq(others.flatMap((d) => list(d.solutions).map((s) => s.id))).forEach((id) => { if (!placed.includes(id)) out.push(`initiatives: ${id} is neither in an initiative nor in left_out`); });
   }
+  return out;
+}
+
+const PHASES = ['prepare', 'build', 'pilot', 'decide', 'extend'];
+const ends = (v) => (typeof v === 'number' ? [v, v] : range(v) ? [v.min, v.max] : null);
+const cents = (a, b) => (b === null ? a === null : near(a, b, 0.06));
+
+/** Applies again the rules and calculations of plans, KPIs, tests, measured value and improvement. */
+export function checkDelivery(data, others = []) {
+  const out = [];
+  const plan = data.plan;
+  if (isObject(plan)) {
+    const steps = list(plan.steps); const at = new Map(steps.map((s) => [s.n, s])); const first = steps.find((s) => s.phase === 'pilot');
+    if (steps.some((s, i) => s.n !== i + 1)) out.push('plan: the steps must be numbered from 1 without jumps');
+    steps.forEach((s, i) => {
+      oneOf(out, `step ${s.n}`, 'phase', s.phase, PHASES);
+      if (i && PHASES.indexOf(steps[i - 1].phase) > PHASES.indexOf(s.phase)) out.push(`step ${s.n}: the phase ${s.phase} cannot go after ${steps[i - 1].phase}`);
+      if (!s.role) out.push(`step ${s.n}: nobody is responsible`);
+      if (!s.done_when) out.push(`step ${s.n}: it does not say when it is done`);
+      (Array.isArray(s.needs) ? s.needs : []).forEach((n) => { if (!at.has(n) || n >= s.n) out.push(`step ${s.n}: it needs the step ${n}, which is not an earlier one`); });
+      const touches = Array.isArray(s.touches) ? s.touches : [];
+      touches.forEach((t) => oneOf(out, `step ${s.n}`, 'touches', t, ['systems', 'people', 'money', 'third_parties']));
+      if (touches.length && !s.approval) out.push(`step ${s.n}: it touches ${touches.join(', ')} and nobody approves it`);
+    });
+    if (!first || !steps.some((s) => s.phase === 'decide' && s.n > first.n)) out.push('plan: it needs a pilot and, after it, a step to decide');
+    list(plan.conditions).forEach((c) => { if (!at.has(c.step)) out.push(`condition ${c.from}: the step ${c.step} does not exist`); else if (first && c.step >= first.n) out.push(`condition ${c.from}: it must be met before the pilot (step ${first.n})`); });
+    if (!isObject(plan.way_back) || !plan.way_back.how || !plan.way_back.role) out.push('plan: way_back needs how and role');
+  }
+
+  const kpis = list(data.kpis);
+  kpis.forEach((k) => {
+    oneOf(out, k.id, 'kind', k.kind, ['result', 'process', 'guardrail']); oneOf(out, k.id, 'better', k.better, ['lower', 'higher']);
+    const base = isObject(k.baseline) ? k.baseline : {}; const target = isObject(k.target) ? k.target : {};
+    if (!ends(base.value) && !base.how) out.push(`${k.id}: without a baseline, it must say how to measure it`);
+    if (ends(base.value) && k.basis === 'hypothesis') out.push(`${k.id}: a baseline needs evidence, and its basis is not hypothesis`);
+    oneOf(out, k.id, 'target.status', target.status, ['agreed', 'proposed', 'none']);
+    if ((target.status === 'none') !== (ends(target.value) === null)) out.push(`${k.id}: target.status none goes with a target of null, and only then`);
+  });
+  uniq(kpis.map((k) => k.parent)).forEach((p) => {
+    const own = kpis.filter((k) => k.parent === p);
+    if (own.length < 2 || own.length > 5) out.push(`kpis of ${p}: there must be between two and five, not ${own.length}`);
+    ['result', 'guardrail'].forEach((kind) => { if (!own.some((k) => k.kind === kind)) out.push(`kpis of ${p}: there is no ${kind}`); });
+  });
+
+  const tests = list(data.tests);
+  tests.forEach((t) => {
+    oneOf(out, `test ${t.n}`, 'severity', t.severity, ['blocking', 'minor']); oneOf(out, `test ${t.n}`, 'result', t.result, ['pass', 'fail', 'not_tested']);
+    if (['pass', 'fail'].includes(t.result) && !(Array.isArray(t.evidence) && t.evidence.length)) out.push(`test ${t.n}: a ${t.result} needs evidence`);
+  });
+  if (new Set(tests.map((t) => t.n)).size !== tests.length) out.push('tests: a number is repeated');
+  if (isObject(data.acceptance)) {
+    const some = (severity, result) => tests.some((t) => t.severity === severity && t.result === result);
+    const verdict = some('blocking', 'fail') ? 'reject' : some('blocking', 'not_tested') ? 'not_enough_evidence' : some('minor', 'fail') || some('minor', 'not_tested') ? 'accept_with_conditions' : 'accept';
+    if (data.acceptance.verdict !== verdict) out.push(`acceptance: with these tests the verdict is ${verdict}, not ${data.acceptance.verdict}`);
+    if (!data.acceptance.decides) out.push('acceptance: it does not say who decides');
+    const before = others.filter((d) => d.acceptance === null && list(d.tests).length && list(d.tests)[0].solution === (tests[0] || {}).solution);
+    if (before.length === 1) list(before[0].tests).forEach((b) => {
+      const t = tests.find((x) => x.n === b.n);
+      if (!t) out.push(`test ${b.n}: it was agreed before the pilot and is missing`);
+      else if (t.severity !== b.severity || t.expected !== b.expected) out.push(`test ${b.n}: its severity or what was expected changed after the pilot; agreed: ${b.severity}, «${b.expected}»`);
+    });
+  }
+
+  list(data.measured).forEach((m) => {
+    const a = ends(m.before); const b = ends(m.after); const ok = m.comparable === 'yes' && a && b;
+    oneOf(out, m.id, 'comparable', m.comparable, YES_NO); oneOf(out, m.id, 'better', m.better, ['lower', 'higher']);
+    const single = ok && typeof m.before === 'number' && typeof m.after === 'number';
+    const change = single ? m.after - m.before : null; const percent = single && m.before ? (change / m.before) * 100 : null;
+    if (!cents(m.change, change)) out.push(`${m.id}: the change should be ${change === null ? null : +change.toFixed(2)}, not ${m.change}`);
+    if (!cents(m.change_percent, percent)) out.push(`${m.id}: change_percent should be ${percent === null ? null : +percent.toFixed(1)}, not ${m.change_percent}`);
+    const down = ok && b[1] < a[0]; const up = ok && b[0] > a[1];
+    const result = !ok ? 'not_comparable' : !down && !up ? 'no_clear_change' : down === (m.better === 'lower') ? 'improved' : 'worse';
+    if (m.result !== result) out.push(`${m.id}: the result is ${result}, not ${m.result}`);
+    const goal = ends(m.target);
+    const met = !goal ? 'no_target' : !b ? null : (m.better === 'lower' ? b[1] <= goal[1] : b[0] >= goal[0]) ? 'yes' : 'no';
+    if (met && m.target_met !== met) out.push(`${m.id}: target_met is ${met}, not ${m.target_met}`);
+  });
+  list(data.value).forEach((v) => {
+    const name = `value of ${v.initiative}`; const t = isObject(v.totals) ? v.totals : {}; const benefits = list(v.benefits); const costs = list(v.costs);
+    benefits.forEach((b) => { oneOf(out, `${name}, ${b.what}`, 'kind', b.kind, ['cash', 'capacity', 'quality']); if (b.kind !== 'cash' && typeof b.amount_year === 'number') out.push(`${name}, ${b.what}: only a cash benefit has amount_year`); });
+    costs.forEach((c) => oneOf(out, `${name}, ${c.what}`, 'when', c.when, ['once', 'yearly']));
+    const cash = benefits.filter((b) => b.kind === 'cash'); const sum = (l, k) => l.reduce((n, x) => n + x[k], 0);
+    const can = cash.length && v.costs_complete === 'yes' && cash.every((b) => typeof b.amount_year === 'number') && costs.every((c) => typeof c.amount === 'number');
+    const keys = ['benefit_year', 'cost_once', 'cost_year', 'net_first_year', 'roi_percent', 'payback_months', 'tco_3_years'];
+    if (!can) {
+      if (t.status !== 'not_calculable' || keys.some((k) => t[k] !== null)) out.push(`${name}: without a cash benefit and complete costs, totals is not_calculable and every figure null`);
+      else if (!t.why_not) out.push(`${name}: it does not say why the return cannot be calculated`);
+      return;
+    }
+    const year = sum(cash, 'amount_year'); const once = sum(costs.filter((c) => c.when === 'once'), 'amount'); const yearly = sum(costs.filter((c) => c.when === 'yearly'), 'amount');
+    const net = year - yearly - once;
+    const right = { benefit_year: year, cost_once: once, cost_year: yearly, net_first_year: net, roi_percent: once + yearly ? (net / (once + yearly)) * 100 : null, payback_months: year > yearly ? once / ((year - yearly) / 12) : null, tco_3_years: once + 3 * yearly };
+    if (t.status !== 'calculated') out.push(`${name}: totals.status is calculated`);
+    keys.forEach((k) => { if (!cents(t[k], right[k])) out.push(`${name}: ${k} should be ${right[k] === null ? null : +right[k].toFixed(1)}, not ${t[k]}`); });
+  });
+
+  list(data.decisions).forEach((d) => {
+    const name = `decision on ${d.initiative}`; oneOf(out, name, 'decision', d.decision, ['stop', 'adjust', 'measure_more', 'extend', 'keep']);
+    if (!d.decides) out.push(`${name}: it does not say who decides`);
+    if (!isObject(d.next_step) || !d.next_step.what || !d.next_step.role) out.push(`${name}: next_step needs what and role`);
+    const verdicts = others.filter((o) => isObject(o.acceptance) && list(o.decisions).length === 0 && list(data.decisions).length === 1).map((o) => o.acceptance.verdict);
+    if (verdicts.length === 1 && verdicts[0] === 'reject' && d.decision !== 'stop') out.push(`${name}: its solution was rejected, so the decision is stop, not ${d.decision}`);
+  });
+  list(data.signals).forEach((s) => {
+    oneOf(out, s.id, 'kind', s.kind, ['side_effect', 'new_problem', 'idea', 'drift']); oneOf(out, s.id, 'goes_to', s.goes_to, ['WF-03', 'WF-04', 'WF-05', 'WF-09', 'none']);
+  });
   return out;
 }
 
