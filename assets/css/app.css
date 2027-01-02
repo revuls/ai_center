@@ -223,7 +223,7 @@ textarea.code { font-family: var(--mono); font-size: 13px; line-height: 1.6; tab
 .tabs button.on { color: var(--accent-text); border-bottom-color: var(--accent); }
 
 /* ---------- Editor ---------- */
-.editor { display: grid; grid-template-columns: 360px 1fr; gap: 18px; align-items: start; }
+.editor { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 18px; align-items: start; }
 .editor .meta { position: sticky; top: 0; }
 .editor .body-card { display: flex; flex-direction: column; min-height: 560px; }
 .editor .body-card textarea.code { flex: 1; min-height: 520px; border: none; border-radius: 0 0 var(--radius) var(--radius); box-shadow: none !important; padding: 16px 18px; background: var(--bg-elev); }
@@ -422,7 +422,7 @@ textarea.code { font-family: var(--mono); font-size: 13px; line-height: 1.6; tab
 @media (max-width: 1250px) { .minimap { display: none; } }
 @media (max-width: 1100px) {
   .wf { grid-template-columns: 220px 1fr 290px; }
-  .editor { grid-template-columns: 1fr; }
+  .editor { grid-template-columns: minmax(0, 1fr); }
   .editor .meta { position: static; }
   .grid.cols-4 { grid-template-columns: repeat(2, 1fr); }
 }
@@ -431,7 +431,7 @@ textarea.code { font-family: var(--mono); font-size: 13px; line-height: 1.6; tab
   .sidebar { display: none; }
   .app.nav-open .sidebar { display: flex; position: fixed; inset: 0 30% 0 0; z-index: 40; box-shadow: var(--shadow-lg); }
   .page { padding: 18px 16px 40px; }
-  .runner, .guide, .grid.cols-3, .grid.cols-2 { grid-template-columns: 1fr; }
+  .runner, .guide, .grid.cols-3, .grid.cols-2 { grid-template-columns: minmax(0, 1fr); }
   .guide > .card:first-child { position: static !important; }
   .wf { grid-template-columns: 1fr; }
   .wf-side { display: none; }
