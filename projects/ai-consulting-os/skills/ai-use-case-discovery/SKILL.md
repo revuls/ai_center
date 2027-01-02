@@ -46,4 +46,4 @@ metadata:
 "We want a chatbot", and 40% of the calls ask where the order is → OPP-01 *Tell customers the state of their order without calling* (`process_change`: a notice by email). The chatbot is an option for later, not the opportunity.
 
 ## Limitations
-It finds candidates. Feasibility is checked in the solution design (phase 3).
+It finds candidates. Feasibility is checked in the solution design (`solution-architecture`).

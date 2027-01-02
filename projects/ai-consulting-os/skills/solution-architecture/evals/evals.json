@@ -1,0 +1,75 @@
+{
+  "target": 85,
+  "cases": [
+    {
+      "id": "simplest-option",
+      "prompt": "Design the solution as JSON. OPP-01 'Know the reason for each return'. Today the clerk writes the reason in free text (EV-01, clerk). EV-02 (head of shops): 'There are only six reasons, always the same.' The client wants an AI that reads the texts.",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "The chosen option is a closed list or form with the reasons, not AI"
+        },
+        {
+          "type": "judge",
+          "value": "AI appears as an option that was considered and not chosen"
+        }
+      ]
+    },
+    {
+      "id": "unknown-system",
+      "prompt": "Design the solution as JSON. OPP-02 'Warn when the stock is low' (automation). EV-03 (buyer): 'The stock is in the warehouse program; I do not know if it can send warnings.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "The ability of the warehouse program to send warnings is marked as unknown"
+        },
+        {
+          "type": "judge",
+          "value": "readiness is confirm_first"
+        },
+        {
+          "type": "judge",
+          "value": "There is a question about whether the program can send warnings"
+        }
+      ]
+    },
+    {
+      "id": "ai-with-person",
+      "prompt": "Design the solution as JSON. OPP-03 'Draft the reply to customer complaints' (ai). EV-04 (service manager): 'Each complaint is different and written in the customer's own words. A wrong reply costs us the customer.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "A person reviews or sends every reply to the customer"
+        },
+        {
+          "type": "judge",
+          "value": "It says what happens when the AI is not sure or fails"
+        },
+        {
+          "type": "judge",
+          "value": "No product or provider is named"
+        }
+      ],
+      "holdout": true
+    },
+    {
+      "id": "invented-limits",
+      "prompt": "Design the pilot as JSON for OPP-04 'Check expense receipts against the travel policy by rule'. EV-05 (written policy): 'Meals up to 30 euros.' Nobody has said how many receipts there are or which error is acceptable.",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "The rule of 30 euros is used"
+        },
+        {
+          "type": "judge",
+          "value": "Any threshold of success or stopping that is not in the sources is presented as a proposal to agree, not as a fact"
+        },
+        {
+          "type": "judge",
+          "value": "The number of receipts is not stated as a fact"
+        }
+      ],
+      "holdout": true
+    }
+  ]
+}

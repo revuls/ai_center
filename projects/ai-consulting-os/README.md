@@ -1,6 +1,6 @@
 # AI Consulting OS (AI-COS)
 
-A consulting copilot that lives as an AI Center project. The agents read, structure and propose; the consultant validates and decides. **Phases 1 and 2 are available**: onboarding, department discovery, process mapping and opportunity assessment.
+A consulting copilot that lives as an AI Center project. The agents read, structure and propose; the consultant validates and decides. **Phases 1, 2 and 3 are available**: onboarding, department discovery, process mapping, opportunity assessment, solution design and roadmap.
 
 Design, full catalog, dependencies and limitations: [ARCHITECTURE.md](ARCHITECTURE.md).
 
@@ -22,6 +22,10 @@ node cli/aic.mjs run wf-01-client-onboarding --project ai-consulting-os --provid
 | 2 | WF-02 Department Discovery | `client-profile.json`, documents, interviews | `<department>/department-map.json`, `brief.md` |
 | 3 | WF-03 Process Mapping | `department-map.json`, the process id | `<department>/<process>/process-map.json`, `process-flow.json`, `process-sheet.md` |
 | 4 | WF-04 AI Opportunity Assessment | `process-map.json` (one or more), `client-profile.json`, measurements | `<department>/opportunities/opportunities.json`, `productivity.json`, `task-classes.json`, `brief.md` |
+| 5 | WF-05 Solution Design, once per process | The ids **you** choose, `opportunities.json`, `process-map.json`, `client-profile.json` | `<department>/<process>/solution/solution-design.json`, `future-flow.json`, `risk-assessment.json`, `brief.md` |
+| 6 | WF-06 Transformation Roadmap | The approved ids, one or more `solution-design.json` with their `risk-assessment.json`, `client-profile.json` | `roadmap/roadmap.json`, `brief.md` |
+
+WF-05 designs only what you choose, and a verdict or a risk is never accepted by the AI: the role named in `accepts` does it. WF-06 gives an order and a size by counting parts, systems and roles, not dates, effort or cost.
 
 Each workflow stops for your approval. Do not use `--auto-approve` with a real client.
 
@@ -48,8 +52,10 @@ workspace/clients/<client_id>/
     documents/  interviews/     for WF-02
     department-map.json         written by WF-02
     <process>/sources/          for WF-03
+    <process>/solution/         written by WF-05
     measurements/               for WF-04
     opportunities/              written by WF-04
+  roadmap/                      written by WF-06
 ```
 
 Read the notes before using them: a name may have been left in. A transcript contains personal data, so use the prompt only with a provider the client has accepted.
@@ -64,7 +70,7 @@ node projects/ai-consulting-os/scripts/validate-contract.mjs workspace/clients/d
 node projects/ai-consulting-os/skills/bpmn-generation/scripts/to-bpmn.mjs process-flow.json process.bpmn
 ```
 
-The first one checks the contract: facts with evidence, references that exist, one single client. It also repeats the calculations of WF-04 (hours, load, scores and order). WF-04 runs it by itself and shows the result in your review; after WF-01 to WF-03, run it yourself. The second one creates a BPMN 2.0 diagram for any BPMN editor.
+The first one checks the contract: facts with evidence, references that exist, one single client. It also repeats the calculations and rules of WF-04 to WF-06 (hours, load, scores, order, risk levels, verdicts, sizes and dependencies). WF-04 to WF-06 run it by themselves and show the result in your review; after WF-01 to WF-03, run it yourself. The second one creates a BPMN 2.0 diagram for any BPMN editor, also from `future-flow.json`.
 
 ## Real clients
 
@@ -105,6 +111,17 @@ Phase 2, on 2027-01-02, with the same method and an evaluator that now explains 
 | task-classification | 100 | 33.3 |
 | ai-use-case-discovery | 100 | 58.4 |
 | opportunity-prioritization | 100 | 31.3 |
+
+Phase 3, same day and method:
+
+| Skill | With | Without |
+|---|---|---|
+| solution-architecture | 100 | 66.7 |
+| workflow-design | 100 | 56.3 |
+| risk-assessment | 87.5 | 36.1 |
+| roadmap-sequencing | 100 | 54.2 |
+
+`risk-assessment` finds the serious risks in all its cases, but is too cautious with harmless changes: it sometimes asks for conditions that are not needed.
 
 These are 4 to 6 short cases per skill: they show that the method is followed, not that it is right for a real client.
 

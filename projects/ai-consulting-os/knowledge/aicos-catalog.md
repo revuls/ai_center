@@ -25,8 +25,8 @@ updated: 2027-01-01
 | `wf-02-department-discovery` | Client profile, sources of one department | Department map | 1 | Available |
 | `wf-03-process-mapping` | Department map, one process | Process map, flow | 1 | Available |
 | `wf-04-ai-opportunity-assessment` | One or more process maps, client profile, measurements if any | Prioritized opportunities | 2 | Available |
-| `wf-05-solution-design` | Chosen opportunities | Solution design, risk assessment | 3 | Planned |
-| `wf-06-transformation-roadmap` | Solution designs | Ordered initiatives | 3 | Planned |
+| `wf-05-solution-design` | Opportunities chosen by a person, process map, client profile | Solution design, future flow, risk assessment | 3 | Available |
+| `wf-06-transformation-roadmap` | Approved designs with their risk assessments, client profile | Initiatives in waves | 3 | Available |
 | `wf-07-implementation-planning` | Roadmap | Plan of one initiative | 4 | Planned |
 | `wf-08-solution-evaluation` | A built solution and its design | Acceptance report | 4 | Planned |
 | `wf-09-value-measurement` | KPIs with a baseline, measured data | Value report | 4 | Planned |
@@ -43,8 +43,8 @@ updated: 2027-01-01
 | `ag-04-process-analyst` | Processes, activities, tasks | 1 | Available |
 | `ag-05-productivity-analyst` | Time, capacity, bottlenecks | 2 | Available |
 | `ag-06-ai-opportunity-analyst` | Opportunities and their priority | 2 | Available |
-| `ag-07-solution-architect` | AI, automation and integration design | 3 | Planned |
-| `ag-08-risk-governance-analyst` | Risk, security, privacy, controls | 3 | Planned |
+| `ag-07-solution-architect` | Solution design, future flow, order of initiatives | 3 | Available |
+| `ag-08-risk-governance-analyst` | Risk, security, privacy, controls | 3 | Available |
 | `ag-09-value-analyst` | ROI, TCO, results | 4 | Planned |
 
 Until `ag-02` exists, `ag-03` maps the organization with the `organization-mapping` skill.
@@ -56,7 +56,9 @@ Until `ag-02` exists, `ag-03` maps the organization with the `organization-mappi
 | 1 | business-analysis, strategy-analysis, objective-mapping, organization-mapping, document-analysis, interview-analysis, evidence-extraction, process-mapping, task-decomposition, bpmn-generation | Available |
 | 2 | time-analysis, capacity-analysis, bottleneck-detection, task-classification, ai-use-case-discovery, opportunity-prioritization | Available |
 | To be decided, with `ag-02` | role-analysis, stakeholder-analysis | Planned |
-| 3 | solution-architecture, workflow-design, risk-assessment, and the common `agent-design` for `ai-agent-design` | Planned |
+| 3 | solution-architecture, workflow-design, risk-assessment, roadmap-sequencing | Available |
 | 4 | roi-analysis, kpi-design | Planned |
+
+From the common library: `security-review` (used by `ag-08`), `ai-autonomy-levels` (used by `ag-07` and `ag-08`) and `agent-design`, which takes the place of `ai-agent-design`: use it to write an agent once its solution is approved.
 
 Never present a planned component as usable. When one is needed, say which phase brings it and what a person can do meanwhile.

@@ -12,8 +12,8 @@ const isObject = (v) => v && typeof v === 'object' && !Array.isArray(v);
 
 const idsIn = (v) => Array.isArray(v) ? v.flatMap(idsIn) : isObject(v) ? [...(v.id ? [v.id] : []), ...Object.values(v).flatMap(idsIn)] : [];
 
-/** Problems of one envelope, as texts. `known`: ids defined in other envelopes of the same client. */
-export function checkEnvelope(e, known = new Set()) {
+/** Problems of one envelope, as texts. `known`: ids defined in other envelopes of the same client; `others`: their `data`. */
+export function checkEnvelope(e, known = new Set(), others = []) {
   const out = [];
   if (!isObject(e)) return ['It is not a JSON object'];
   if (e.contract !== 'aicos/1.0') out.push('contract must be "aicos/1.0"');
@@ -58,7 +58,7 @@ export function checkEnvelope(e, known = new Set()) {
     const seen = new Set();
     l.forEach((x) => { if (!isObject(x) || !x.id) out.push(`${k}: an entry has no id`); else if (seen.has(x.id)) out.push(`${k}: ${x.id} is repeated`); else seen.add(x.id); });
   });
-  out.push(...checkFigures(e.data));
+  out.push(...checkFigures(e.data), ...checkDesign(e.data, others));
   const flow = e.data.flow;
   if (flow) out.push(...checkFlow(flow));
   return out;
@@ -66,6 +66,7 @@ export function checkEnvelope(e, known = new Set()) {
 
 const near = (a, b, margin) => typeof a === 'number' && Math.abs(a - b) <= Math.max(margin, Math.abs(b) * 0.01);
 const list = (v) => (Array.isArray(v) ? v.filter(isObject) : []);
+const uniq = (a) => [...new Set(a.filter(Boolean))];
 const range = (v) => isObject(v) && typeof v.min === 'number' && typeof v.max === 'number';
 const DECISIONS = ['candidate', 'measure_first', 'review_risk_first', 'later'];
 
@@ -104,6 +105,95 @@ export function checkFigures(data) {
   return out;
 }
 
+const oneOf = (out, name, field, value, allowed) => { if (!allowed.includes(value)) out.push(`${name}: ${field} must be ${allowed.join(', ')}, not ${value}`); };
+const YES_NO = ['yes', 'no', 'unknown'];
+const bare = (id) => String(id || '').replace(/^[a-z][a-z0-9-]*\//, ''); // pro-02/SOL-01 → SOL-01
+
+/** Applies again the rules of solutions, changes, risks and initiatives. `others`: data of the other results of the client. */
+export function checkDesign(data, others = []) {
+  const out = [];
+  list(data.solutions).forEach((s) => {
+    const options = list(s.options); const parts = list(s.parts); const all = [...parts, ...list(s.data)];
+    if (options.length < 2 || !options.some((o) => o.kind === 'no_new_technology')) out.push(`${s.id}: it needs at least two options, one of them no_new_technology`);
+    if (options.filter((o) => o.chosen === true).length !== 1) out.push(`${s.id}: exactly one option must be chosen`);
+    options.forEach((o) => oneOf(out, `${s.id}, option ${o.name}`, 'kind', o.kind, ['no_new_technology', 'process_change', 'automation', 'integration', 'ai']));
+    parts.forEach((p) => oneOf(out, `${s.id}, part ${p.name}`, 'kind', p.kind, ['system', 'rule', 'form', 'connection', 'ai', 'role']));
+    all.forEach((p) => oneOf(out, `${s.id}, ${p.name || p.what}`, 'exists', p.exists, YES_NO));
+    list(s.data).forEach((d) => oneOf(out, `${s.id}, ${d.what}`, 'personal', d.personal, YES_NO));
+    if (parts.some((p) => p.kind === 'ai') !== !!isObject(s.ai)) out.push(`${s.id}: a part of kind ai needs the field ai, and the other way round`);
+    if (isObject(s.ai) && ![0, 1, 2, 3].includes(s.ai.autonomy)) out.push(`${s.id}: ai.autonomy must be 0, 1, 2 or 3`);
+    if (isObject(s.ai) && !list(s.human_control).length) out.push(`${s.id}: it uses AI and no person decides anything`);
+    oneOf(out, s.id, 'readiness', s.readiness, ['blocked', 'confirm_first', 'ready_for_pilot']);
+    if (s.readiness === 'ready_for_pilot' && all.some((p) => p.exists === 'unknown')) out.push(`${s.id}: with unknown parts or data, readiness is confirm_first`);
+  });
+
+  const changes = list(data.changes);
+  changes.forEach((c) => {
+    oneOf(out, `change of ${c.task}`, 'change', c.change, ['kept', 'changed', 'removed', 'moved', 'new']);
+    if (c.change !== 'kept' && !c.solution) out.push(`change of ${c.task}: it does not say which solution causes it`);
+  });
+  if (changes.length && isObject(data.flow)) {
+    const map = others.find((d) => list(d.tasks).length && list(d.processes).some((p) => p.id === data.flow.process));
+    const times = (id) => changes.filter((c) => bare(c.task) === id).length;
+    if (map) list(map.tasks).forEach((t) => { if (times(t.id) !== 1) out.push(`changes: ${t.id} of the process map must appear once, not ${times(t.id)} times`); });
+  }
+
+  const risks = list(data.risk_register);
+  risks.forEach((r) => {
+    if (![r.likelihood, r.impact].every((x) => [1, 2, 3].includes(x))) { out.push(`${r.id}: likelihood and impact must be 1, 2 or 3`); return; }
+    const level = r.likelihood * r.impact; const has = isObject(r.control);
+    const decision = level >= 6 ? (has ? 'control_before_pilot' : 'stop') : level >= 3 ? 'control_during_pilot' : 'accept';
+    oneOf(out, r.id, 'category', r.category, ['people', 'privacy', 'security', 'legal', 'money', 'operation', 'ai_quality', 'dependency']);
+    if (r.level !== level) out.push(`${r.id}: the level should be ${level}, not ${r.level}`);
+    if (r.decision !== decision) out.push(`${r.id}: with this level and control the decision is ${decision}, not ${r.decision}`);
+    if (has && !r.control.role) out.push(`${r.id}: nobody is responsible for the control`);
+    if (level >= 6 && has && r.control.when !== 'before_pilot') out.push(`${r.id}: its control must be in place before_pilot`);
+  });
+  const verdicts = list(data.verdicts);
+  verdicts.forEach((v) => {
+    const own = risks.filter((r) => r.parent === v.solution).map((r) => r.decision);
+    const verdict = own.includes('stop') ? 'do_not_start' : own.includes('control_before_pilot') || (Array.isArray(v.specialist_review) && v.specialist_review.length) ? 'start_with_conditions' : 'can_start';
+    if (v.verdict !== verdict) out.push(`verdict of ${v.solution}: with its risks and questions it is ${verdict}, not ${v.verdict}`);
+  });
+  if (Array.isArray(data.verdicts)) {
+    const designed = uniq([...risks.map((r) => r.parent), ...others.flatMap((d) => list(d.solutions).map((s) => s.id))]);
+    designed.forEach((id) => { const n = verdicts.filter((v) => v.solution === id).length; if (n !== 1) out.push(`verdicts: ${id} needs one verdict, not ${n}`); });
+  }
+
+  const initiatives = list(data.initiatives); const byId = new Map(initiatives.map((i) => [i.id, i]));
+  initiatives.forEach((i) => {
+    const c = isObject(i.count) ? [i.count.new_parts, i.count.systems, i.count.roles] : [];
+    if (c.length !== 3 || !c.every(Number.isInteger)) out.push(`${i.id}: count needs new_parts, systems and roles`);
+    else { const sum = c[0] + c[1] + c[2]; const size = sum <= 3 ? 'small' : sum <= 6 ? 'medium' : 'large'; if (i.size !== size) out.push(`${i.id}: the count adds up to ${sum}, so its size is ${size}, not ${i.size}`); }
+    const from = uniq([i.parent, ...(Array.isArray(i.solutions) ? i.solutions : [])].map(bare)).map((id) => others.flatMap((d) => list(d.solutions)).filter((s) => s.id === id));
+    if (c.length === 3 && from.length === 1 && from[0].length === 1) { // one solution, and its id is not repeated in another process
+      const parts = list(from[0][0].parts); const systems = parts.filter((p) => p.kind === 'system').length; const fresh = parts.filter((p) => p.kind !== 'system' && p.exists !== 'yes').length;
+      if (c[0] !== fresh || c[1] !== systems) out.push(`${i.id}: in its design there are ${fresh} new or unknown parts and ${systems} systems, not ${c[0]} and ${c[1]}`);
+    }
+    if (![1, 2, 3].includes(i.wave)) out.push(`${i.id}: wave must be 1, 2 or 3`);
+    (Array.isArray(i.depends_on) ? i.depends_on : []).forEach((d) => {
+      const before = byId.get(d);
+      if (!before) out.push(`${i.id}: it depends on ${d}, which does not exist`);
+      else if (before.wave >= i.wave) out.push(`${i.id}: it must be in a later wave than ${d}`);
+    });
+  });
+  if (initiatives.length) {
+    const sorted = initiatives.slice().sort((a, b) => a.order - b.order);
+    if (sorted.some((i, n) => i.order !== n + 1)) out.push(`initiatives: order must go from 1 to ${initiatives.length} without repeating`);
+    sorted.forEach((i, n) => { if (n && sorted[n - 1].wave > i.wave) out.push(`initiatives: ${i.id} is in an earlier wave than ${sorted[n - 1].id}, so it goes before`); });
+    list(data.waves).forEach((w) => {
+      const should = initiatives.filter((i) => i.wave === w.wave).map((i) => i.id).sort().join(', '); const is = (Array.isArray(w.initiatives) ? w.initiatives : []).slice().sort().join(', ');
+      if (should !== is) out.push(`wave ${w.wave}: its initiatives are ${should || 'none'}, not ${is || 'none'}`);
+    });
+    initiatives.forEach((i) => { if (!list(data.waves).some((w) => w.wave === i.wave)) out.push(`waves: the wave ${i.wave} of ${i.id} is missing`); });
+  }
+  if (Array.isArray(data.initiatives)) {
+    const placed = [...initiatives.flatMap((i) => [i.parent, ...(Array.isArray(i.solutions) ? i.solutions : [])]), ...list(data.left_out).map((l) => l.solution)].map(bare);
+    uniq(others.flatMap((d) => list(d.solutions).map((s) => s.id))).forEach((id) => { if (!placed.includes(id)) out.push(`initiatives: ${id} is neither in an initiative nor in left_out`); });
+  }
+  return out;
+}
+
 /** Problems of data.flow: references, decisions and dead ends. */
 export function checkFlow(f) {
   if (!isObject(f) || !['lanes', 'nodes', 'edges'].every((k) => Array.isArray(f[k]))) return ['flow needs lanes, nodes and edges'];
@@ -134,25 +224,26 @@ function jsonFiles(p) {
 
 /** Checks files together: besides each one, that they all belong to one client. */
 export function checkFiles(paths, { known = [], step = '' } = {}) {
-  const results = []; const clients = new Set(); const found = []; const ids = new Map();
+  const results = []; const clients = new Set(); const found = []; const ids = new Map(); const prior = new Map();
+  const learn = (data) => {
+    if (!ids.has(data.client_id)) { ids.set(data.client_id, new Set()); prior.set(data.client_id, []); }
+    idsIn(data.data).forEach((id) => ids.get(data.client_id).add(id));
+    if (isObject(data.data)) prior.get(data.client_id).push(data.data);
+  };
   paths.flatMap(jsonFiles).forEach((file) => {
     let data; try { data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { results.push({ file, problems: ['Invalid JSON: ' + e.message] }); return; }
     if (!isObject(data) || !('contract' in data)) return; // run.json and other files of the platform
     clients.add(data.client_id);
     const r = { file, status: data.status, problems: [] };
-    results.push(r); found.push([r, data]);
-    if (!ids.has(data.client_id)) ids.set(data.client_id, new Set());
-    idsIn(data.data).forEach((id) => ids.get(data.client_id).add(id));
+    results.push(r); found.push([r, data]); learn(data);
   });
   known.flatMap(jsonFiles).forEach((file) => {
     let data; try { data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return; } // a cut or foreign file only gives no ids
     if (!isObject(data) || !('contract' in data)) return;
-    clients.add(data.client_id);
-    if (!ids.has(data.client_id)) ids.set(data.client_id, new Set());
-    idsIn(data.data).forEach((id) => ids.get(data.client_id).add(id));
+    clients.add(data.client_id); learn(data);
   });
   // A process map points to a department that the department map defines: check after reading them all
-  found.forEach(([r, data]) => { r.problems = checkEnvelope(data, ids.get(data.client_id)); });
+  found.forEach(([r, data]) => { r.problems = checkEnvelope(data, ids.get(data.client_id), prior.get(data.client_id).filter((d) => d !== data.data)); });
   if (clients.size > 1) results.push({ file: '(all)', problems: [`Several clients mixed: ${[...clients].join(', ')}`] });
   if (!step) return results;
   const wanted = new Set(found.filter(([, data]) => data.step === step).map(([r]) => r)); const read = new Set(found.map(([r]) => r));

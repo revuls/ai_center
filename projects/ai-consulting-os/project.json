@@ -5,7 +5,11 @@
   "owners": [
     "AI-COS maintainer"
   ],
-  "uses": [],
+  "uses": [
+    "skill:agent-design",
+    "skill:security-review",
+    "knowledge:ai-autonomy-levels"
+  ],
   "targets": [
     "claude",
     "copilot"

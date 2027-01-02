@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { checkEnvelope, checkFigures, checkFiles, checkFlow } from '../projects/ai-consulting-os/scripts/validate-contract.mjs';
+import { checkDesign, checkEnvelope, checkFigures, checkFiles, checkFlow } from '../projects/ai-consulting-os/scripts/validate-contract.mjs';
 import { toBpmn } from '../projects/ai-consulting-os/skills/bpmn-generation/scripts/to-bpmn.mjs';
 
 const DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '../projects/ai-consulting-os');
@@ -86,7 +86,7 @@ test('a parent may come from another file of the same client, never from another
 
 test('the engine understands both answers of the quality gate, and only "ready" skips the correction', async () => {
   const C = createRequire(import.meta.url)('../assets/js/core.js');
-  for (const id of ['wf-01-client-onboarding', 'wf-02-department-discovery', 'wf-03-process-mapping', 'wf-04-ai-opportunity-assessment']) {
+  for (const id of ['wf-01-client-onboarding', 'wf-02-department-discovery', 'wf-03-process-mapping', 'wf-04-ai-opportunity-assessment', 'wf-05-solution-design', 'wf-06-transformation-roadmap']) {
     const edges = JSON.parse(read(`workflows/${id}.workflow.json`)).edges.filter((e) => e.from === 'gate');
     for (const [answer, corrects] of [['correct first\n\n- PRO-02: …', true], ['**correct first**\n\nTwo fixes', true], ['ready\n\nOnly small points', false], ['`ready`', false]]) {
       const wf = { id: 'mini', type: 'workflow', name: 'Mini', inputs: [], nodes: [{ id: 'start', type: 'start', title: 'Start' }, { id: 'gate', type: 'condition', title: 'Gate', instructions: 'Check' }, ...edges.map((e) => ({ id: e.to, type: 'end', title: e.to }))],
@@ -166,4 +166,37 @@ test('WF-04 repairs a wrong file once, and a file still wrong reaches the review
     assert.equal(run.steps.find((s) => s.nodeId === 'check_all').decision, last);
     assert.equal(ids.filter((i) => i === 'approval').length, 1);
   }
+});
+
+test('the validator applies the rules of solutions, changes, risks and initiatives', () => {
+  const ok = (data, others) => assert.deepEqual(checkDesign(data, others), []);
+  const bad = (data, re, others) => assert.match(checkDesign(data, others).join('\n'), re);
+  const sol = (x = {}) => ({ id: 'SOL-01', options: [{ name: 'a', kind: 'no_new_technology', chosen: false }, { name: 'b', kind: 'automation', chosen: true }], parts: [{ name: 'p', kind: 'rule', exists: 'no' }], data: [{ what: 'd', personal: 'no', exists: 'yes' }], human_control: [], ai: null, readiness: 'ready_for_pilot', ...x });
+  ok({ solutions: [sol()] });
+  bad({ solutions: [sol({ options: [{ name: 'b', kind: 'automation', chosen: true }] })] }, /at least two options/);
+  bad({ solutions: [sol({ data: [{ what: 'd', personal: 'no', exists: 'unknown' }] })] }, /readiness is confirm_first/);
+  bad({ solutions: [sol({ ai: { autonomy: 0 } })] }, /part of kind ai needs[^]*no person decides/);
+
+  const map = { processes: [{ id: 'PRO-02' }], tasks: [{ id: 'TSK-01' }, { id: 'TSK-02' }] }; const flow = { process: 'PRO-02' };
+  ok({ flow, changes: [{ task: 'TSK-01', change: 'kept' }, { task: 'TSK-02', change: 'moved', solution: 'SOL-01' }, { task: 'Fill in', change: 'new', solution: 'SOL-01' }] }, [map]);
+  bad({ flow, changes: [{ task: 'TSK-01', change: 'removed' }] }, /which solution causes it[^]*TSK-02 of the process map/, [map]);
+
+  const risk = (likelihood, impact, level, decision, control) => ({ id: 'RSK-501', parent: 'SOL-01', category: 'money', likelihood, impact, level, decision, control });
+  const verdict = (v, review = []) => [{ solution: 'SOL-01', verdict: v, specialist_review: review }]; const c = (when) => ({ role: 'Accountant', when });
+  ok({ risk_register: [risk(2, 2, 4, 'control_during_pilot', c('during_pilot'))], verdicts: verdict('can_start') });
+  ok({ risk_register: [risk(2, 3, 6, 'control_before_pilot', c('before_pilot'))], verdicts: verdict('start_with_conditions') });
+  ok({ risk_register: [], verdicts: verdict('start_with_conditions', ['DPO: …']) });
+  bad({ risk_register: [risk(3, 3, 9, 'control_before_pilot', null)], verdicts: verdict('start_with_conditions') }, /decision is stop/);
+  bad({ risk_register: [risk(3, 3, 9, 'stop', null)], verdicts: verdict('start_with_conditions') }, /it is do_not_start/);
+  bad({ risk_register: [risk(2, 3, 5, 'control_before_pilot', c('during_pilot'))], verdicts: [] }, /level should be 6[^]*before_pilot[^]*SOL-01 needs one verdict/);
+  bad({ risk_register: [], verdicts: verdict('can_start') }, /SOL-02 needs one verdict/, [{ solutions: [{ id: 'SOL-01' }, { id: 'SOL-02' }] }]);
+
+  const ini = (n, wave, order, depends_on = [], x = {}) => ({ id: 'INI-0' + n, parent: 'pro-02/SOL-0' + n, wave, order, depends_on, count: { new_parts: 1, systems: 1, roles: 1 }, size: 'small', ...x });
+  const waves = [{ wave: 1, initiatives: ['INI-02'] }, { wave: 2, initiatives: ['INI-01'] }]; const made = (id) => ({ id, parts: [{ kind: 'system', exists: 'yes' }, { kind: 'form', exists: 'no' }] }); const designs = [{ solutions: ['SOL-01', 'SOL-02', 'SOL-03'].map(made) }];
+  ok({ initiatives: [ini(1, 2, 2, ['INI-02']), ini(2, 1, 1)], waves, left_out: [{ solution: 'SOL-03' }] }, designs);
+  bad({ initiatives: [ini(1, 1, 1, ['INI-02']), ini(2, 1, 1)], waves }, /later wave than INI-02[^]*without repeating[^]*wave 1: its initiatives are INI-01, INI-02/);
+  const counted = [{ solutions: [{ id: 'SOL-02', parts: [{ kind: 'system', exists: 'unknown' }, { kind: 'rule', exists: 'unknown' }, { kind: 'role', exists: 'yes' }] }] }];
+  ok({ initiatives: [ini(2, 1, 1)], waves: waves.slice(0, 1) }, counted);
+  bad({ initiatives: [ini(2, 1, 1, [], { count: { new_parts: 0, systems: 1, roles: 1 } })], waves: waves.slice(0, 1) }, /1 new or unknown parts and 1 systems, not 0 and 1/, counted);
+  bad({ initiatives: [ini(2, 1, 1, [], { count: { new_parts: 2, systems: 2, roles: 3 } })], waves: waves.slice(0, 1) }, /size is large[^]*SOL-01 is neither/, designs);
 });
