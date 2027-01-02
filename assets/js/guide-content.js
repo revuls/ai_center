@@ -30,7 +30,8 @@ AI Center is the **team framework for working with AI**. It stores in files ever
 - Keep the framework folder in a **Git repository** (or a shared OneDrive/SharePoint folder).
 - Everyone edits with the app (or their editor) and opens a **Pull Request**: the diff is readable because everything is Markdown.
 - The app regenerates \`library/library.bundle.js\` on every change, so whoever opens \`index.html\` **without connecting the folder** (e.g. business from OneDrive) always sees the up-to-date library in read-only mode.
-- For CI: \`node cli/aic.mjs lint\` validates the library and \`node cli/aic.mjs export copilot --out <repo>\` generates the files.
+- **Many squads?** Create a project per squad with **➕ New project…** in the selector at the top and choose it there: everyone sees, runs and exports only what their squad uses. To reuse a squad's own piece in others, open it and press **Share**: it moves to the common library, and the others choose it in **Edit project**. See \`docs/FORMAT.md\`.
+- For CI: \`node cli/aic.mjs lint\` validates the library and the projects and \`node cli/aic.mjs export copilot --out <repo>\` generates the files.
 
 > **Without Chrome/Edge**: the app works in read-only mode; your changes are kept as drafts in the browser and you can **download a ZIP** to bring them into the folder.
 `

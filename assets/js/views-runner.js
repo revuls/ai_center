@@ -19,6 +19,7 @@
     { value: 'azure', label: '🔷 Azure OpenAI', desc: 'Endpoint + deployment of your Azure OpenAI resource.' }
   ];
 
+  const READ_ONLY_NOTE = '\n\n---\nThis run is read-only: you cannot write files or run commands, so do not try. The input files and the previous results are already included above; their names are not paths on this disk. Put the complete deliverable, with every requested file in its own block, in your final answer.';
   const AGENTIC_NOTE = '\n\n---\nYou are working inside the current repository and can use your tools (read/edit files, run commands). When you finish this step, answer with the complete step deliverable in Markdown.';
   /** Agent CLIs run through the local bridge (node cli/aic.mjs serve) with the user's own subscription login. */
   const AGENT_ENGINES = {
@@ -112,7 +113,7 @@
       const E = AGENT_ENGINES[p];
       const r = await fetch('/api/agent', {
         method: 'POST', signal, headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ cli: E.cli, title: composed.title, system: composed.system, prompt: composed.user + (cfg.allowAllTools ? AGENTIC_NOTE : ''), cwd: cfg.cwd || undefined, model: cfg.model || undefined, allowAllTools: !!cfg.allowAllTools, isolated: !!cfg.isolated, hooks: composed.hooks || [], attachments: wireAttachments(composed), stream: true })
+        body: JSON.stringify({ cli: E.cli, title: composed.title, system: composed.system, prompt: composed.user + (cfg.allowAllTools ? AGENTIC_NOTE : cfg.isolated ? '' : READ_ONLY_NOTE), cwd: cfg.cwd || undefined, model: cfg.model || undefined, allowAllTools: !!cfg.allowAllTools, isolated: !!cfg.isolated, project: S.project ? S.project.id : undefined, hooks: composed.hooks || [], attachments: wireAttachments(composed), stream: true })
       }).catch((e) => { if (e.name === 'AbortError') throw e; throw new Error(E.name + ' bridge not reachable: start the app with `node cli/aic.mjs serve`'); });
       if (!r.ok || !String(r.headers.get('content-type') || '').includes('ndjson')) {
         const d = await r.json().catch(() => ({}));
@@ -261,6 +262,7 @@
   const SESSIONS = new Map(); // wfId → { wfId, name, icon, page, state, startedAt }
   const activeRuns = () => Array.from(SESSIONS.values());
   V.activeRuns = activeRuns;
+  V.clearRuns = () => SESSIONS.clear();
   V.runningCount = () => activeRuns().filter((x) => x.state === 'running' || x.state === 'waiting').length;
   const sessionChanged = () => { try { AIC.app.renderNav(); } catch (e) { /* shell not ready */ } };
 
@@ -284,7 +286,7 @@
 
     const head = h('div', { class: 'page-head' },
       h('div', null, h('h1', null, '▶ Run · ', wf.icon || '🔀', ' ', wf.name), h('p', null, wf.description)),
-      h('div', { class: 'actions' }, btn('Edit workflow', () => go('#/workflow/' + encodeURIComponent(wf.id)), { icon: 'edit' })));
+      h('div', { class: 'actions' }, btn(S.project ? 'View workflow' : 'Edit workflow', () => go('#/workflow/' + encodeURIComponent(wf.id)), { icon: 'edit' })));
     page.append(head);
     const issues = C.validateWorkflow(S.lib, wf).filter((i) => i.level === 'error');
     if (issues.length) page.append(h('div', { class: 'callout err', style: { marginBottom: '14px' } }, '⛔', h('div', null, h('b', null, 'The workflow has errors: '), issues.map((i) => i.msg).join(' · '))));
@@ -438,6 +440,7 @@
         signal: ctrl.signal,
         onEvent: (type, d, run) => {
           liveRun = run;
+          if (S.project) run.settings = { project: S.project.id };
           if (type === 'step:start' || type === 'step:done' || type === 'step:error') { drawTimeline(); checkpoint(run); }
           if (type === 'warn') toast(d.message);
         },
@@ -509,7 +512,7 @@
           if (wf.id) {
             setPanel(panel);
             try {
-              const r = await fetch('/api/check', { method: 'POST', signal: ctrl.signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ workflow: wf.id, node: node.id, cwd: cfg.cwd || undefined }) });
+              const r = await fetch('/api/check', { method: 'POST', signal: ctrl.signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project: S.project ? S.project.id : undefined, workflow: wf.id, node: node.id, cwd: cfg.cwd || undefined }) });
               const type = r.headers.get('content-type') || '';
               if (r.ok && type.includes('ndjson')) {
                 const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = ''; let final = null;
@@ -674,7 +677,7 @@
     page.append(h('div', { class: 'section-title' }, '🚀 Launch'), wfs.length ? h('div', { class: 'grid cols-auto' }, ...wfs.map((w) => h('div', { class: 'card item-card', style: { '--tc': 'var(--c-workflow)' } },
       h('div', { class: 'ic-head' }, h('div', { class: 'ic-emoji' }, w.icon || '🔀'), h('div', { class: 'grow' }, h('div', { class: 'ic-title' }, w.name), h('div', { class: 'ic-id' }, w.nodes.filter((n) => n.type !== 'note').length + ' nodes'))),
       h('div', { class: 'ic-desc' }, w.description),
-      h('div', { class: 'ic-foot' }, btn('Run', () => go('#/run/' + encodeURIComponent(w.id)), { cls: 'sm ok', icon: 'play' }), btn('Edit', () => go('#/workflow/' + encodeURIComponent(w.id)), { cls: 'sm ghost', icon: 'edit' }))))) : h('div', { class: 'card empty' }, 'No workflows yet.'));
+      h('div', { class: 'ic-foot' }, btn('Run', () => go('#/run/' + encodeURIComponent(w.id)), { cls: 'sm ok', icon: 'play' }), btn(S.project ? 'View' : 'Edit', () => go('#/workflow/' + encodeURIComponent(w.id)), { cls: 'sm ghost', icon: S.project ? 'eye' : 'edit' }))))) : h('div', { class: 'card empty' }, 'No workflows yet.'));
     const hist = h('div', { class: 'card' }, h('div', { class: 'empty' }, 'Loading…'));
     page.append(h('div', { class: 'section-title' }, '🕘 History ', h('span', { class: 'muted small' }, '(in this browser)')), hist);
     root.append(page);
@@ -684,7 +687,7 @@
       if (!runs.length) { hist.append(h('div', { class: 'empty' }, h('div', { class: 'e-ico' }, '🗒'), 'No runs yet.')); return; }
       hist.append(h('table', { class: 'list-table' }, h('thead', null, h('tr', null, h('th', null, 'Workflow'), h('th', null, 'Status'), h('th', null, 'Steps'), h('th', null, 'Duration'), h('th', null, 'When'), h('th', null, ''))),
         h('tbody', null, ...runs.map((r) => h('tr', { onclick: () => showRun(r) },
-          h('td', null, h('b', null, r.workflowName)), h('td', null, h('span', { class: 'chip ' + (r.status === 'completed' ? 'st-stable' : r.status === 'error' ? 'st-deprecated' : 'st-draft') }, r.status)),
+          h('td', null, h('b', null, r.workflowName), r.settings && r.settings.project ? [' ', h('span', { class: 'chip origin' }, '👥 ' + r.settings.project)] : null), h('td', null, h('span', { class: 'chip ' + (r.status === 'completed' ? 'st-stable' : r.status === 'error' ? 'st-deprecated' : 'st-draft') }, r.status)),
           h('td', null, r.steps.length), h('td', { class: 'muted small' }, r.durationMs != null ? C.fmtDuration(r.durationMs) : r.finishedAt ? C.fmtDuration(Date.parse(r.finishedAt) - Date.parse(r.startedAt)) : '—'), h('td', { class: 'muted small' }, timeAgo(r.startedAt)),
           h('td', null, h('button', { class: 'btn ghost icon sm', title: 'Remove from history', onclick: async (e) => { e.stopPropagation(); if (await confirmDialog('Remove this run from the browser history?')) { await S.idb.delRun(r.id); AIC.app.route(); } } }, icon('trash', 14))))))));
     });

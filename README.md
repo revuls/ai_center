@@ -202,7 +202,7 @@ node cli/aic.mjs export copilot --project payments --out ../payments-api
 node cli/aic.mjs run bugfix --project payments --input symptoms="…" --provider copilot --cwd ../payments-api
 ```
 
-`payments` and `people` are fictional examples. Only the CLI knows about projects for now: the app still shows just the common library. Projects organize, they do not restrict access: anyone who can read the repository sees them all. Format and rules in [docs/FORMAT.md](docs/FORMAT.md#-project--projectsidprojectjson).
+`payments` and `people` are fictional examples. In the app, choose the project in the selector at the top: the library, runs, exports and health show only what that squad uses. **➕ New project…**, in the same selector, creates one: pick the common pieces and what they need comes along. **Share**, on a squad's own piece, moves it to the common library so that others can use it. **Edit project**, next to its name, changes its pieces, owners and targets. The pieces themselves are read-only in the app while a project is selected: edit a squad's own ones as files or with the CLI, then run `node cli/aic.mjs bundle` (the local server always shows the current files). Projects organize, they do not restrict access: anyone who can read the repository sees them all. Format and rules in [docs/FORMAT.md](docs/FORMAT.md#-project--projectsidprojectjson).
 
 ## Structure
 

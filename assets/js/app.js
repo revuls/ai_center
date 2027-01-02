@@ -16,7 +16,7 @@
     async start() {
       this.applyTheme();
       this.renderShell();
-      S.on((what) => { this.renderNav(); this.renderBanner(); if (what === 'load') this.route(); });
+      S.on((what) => { this.renderNav(); this.renderBanner(); if (what === 'load') { this.renderTopbar(); this.route(); } });
       window.addEventListener('hashchange', () => this.onHash());
       window.addEventListener('beforeunload', (e) => {
         const runs = AIC.views.runningCount ? AIC.views.runningCount() : 0;
@@ -78,7 +78,7 @@
         link('#/runs', 'play', 'Runs', ((AIC.views.runningCount ? AIC.views.runningCount() : 0) + AIC.views.reviewCount()) || undefined),
         link('#/schedules', '⏰', 'Schedules'),
         link('#/export', 'export', 'Export to AIs'),
-        link('#/health', 'pulse', 'Health', (() => { const n = C.lint(S.lib).filter((i) => i.level === 'error').length; return n || undefined; })()),
+        link('#/health', 'pulse', 'Health', (() => { const n = S.issues().filter((i) => i.level === 'error').length; return n || undefined; })()),
         h('div', { class: 'nav-section' }, 'Help'),
         link('#/guide', 'book', 'Guide and best practices'),
         link('#/settings', 'settings', 'Settings')
@@ -103,21 +103,66 @@
     renderTopbar() {
       const tb = this.el.topbar; tb.innerHTML = '';
       const dark = document.documentElement.dataset.theme === 'dark' || (!document.documentElement.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches);
-      tb.append(
+      const project = S.project;
+      const picker = h('select', { class: 'project-select' + (project ? ' on' : ''), title: 'Whose pieces to show', 'aria-label': 'Project', onchange: (e) => { if (e.target.value === '+') { this.renderTopbar(); this.newProject(); } else this.selectProject(e.target.value); } },
+        h('option', { value: '', selected: !project }, '📚 Whole library'),
+        h('optgroup', { label: 'Projects' }, ...S.projects.map((p) => h('option', { value: p.id, selected: p === project }, '👥 ' + p.name + (p.problem ? ' ⚠' : ''))),
+          h('option', { value: '+' }, '➕ New project…')));
+      tb.append(...[
         h('button', { class: 'btn ghost icon', style: { display: window.innerWidth < 820 ? '' : 'none' }, onclick: () => $('#shell').classList.toggle('nav-open') }, icon('menu')),
+        picker,
         h('button', { class: 'search-btn', onclick: () => this.palette() }, icon('search'), h('span', null, 'Search prompts, agents, workflows… or actions'), h('kbd', null, navigator.platform.includes('Mac') ? '⌘K' : 'Ctrl K')),
         h('div', { class: 'spacer' }),
-        h('button', { class: 'btn primary', onclick: (e) => this.newMenu(e.currentTarget) }, icon('plus'), h('span', null, 'New'), icon('chevron', 14)),
+        project ? null : h('button', { class: 'btn primary', onclick: (e) => this.newMenu(e.currentTarget) }, icon('plus'), h('span', null, 'New'), icon('chevron', 14)),
         h('button', { class: 'btn ghost icon', title: 'Toggle theme', onclick: () => this.toggleTheme() }, icon(dark ? 'sun' : 'moon'))
-      );
+      ].filter(Boolean));
     },
     renderBanner() {
       const b = this.el.banner; b.innerHTML = '';
+      const p = S.project;
+      if (p) b.append(h('div', { class: 'banner project' }, '👥', h('span', null, h('b', null, p.name), ` · ${S.lib.items.length} of ${S.common.items.length} items`, p.area ? ' · ' + p.area : '', p.owners.length ? ' · ' + p.owners.join(', ') : '',
+        h('span', { class: 'muted' }, ' · pieces are read-only here; its own are in '), h('code', null, `projects/${p.id}/`)),
+        btn('Edit project', () => this.editProject(), { cls: 'sm', icon: 'edit' }),
+        btn('Whole library', () => this.selectProject(''), { cls: 'sm' })));
       if (S.mode !== 'folder' && S.localChanges()) {
         b.append(h('div', { class: 'banner' }, '💾', h('span', null, `You have ${S.localChanges()} change(s) saved only in this browser.`),
           S.fsSupported ? btn('Save to folder', () => this.connect(), { cls: 'sm primary', icon: 'folder' }) : null,
           btn('Download library ZIP', () => AIC.views.downloadLibraryZip(), { cls: 'sm', icon: 'download' })));
       }
+    },
+    async selectProject(id) {
+      if (id === (S.project ? S.project.id : '')) return;
+      const stay = () => this.renderTopbar(); // puts the selector back
+      // A run belongs to the pieces it started with
+      if (AIC.views.runningCount()) { toast('A workflow is running. Wait for it or stop it before changing project.', 'err', 5000); return stay(); }
+      if (this.dirty && this.dirty() && !(await AIC.confirmDialog('There are unsaved changes. Leave anyway?', { title: 'Unsaved changes', ok: 'Leave without saving', danger: true }))) return stay();
+      this.dirty = null;
+      AIC.views.clearRuns();
+      S.setProject(id);
+      // The open item may not exist in the new selection
+      const [view, a, b] = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
+      const key = view === 'item' ? [a, b] : view === 'workflow' || view === 'run' ? ['workflow', a] : null;
+      if (key && a !== 'new' && !S.get(key[0], key[1])) this.go('#/library/' + key[0]);
+    },
+    async newProject() {
+      const p = await AIC.views.projectDialog();
+      if (!p) return;
+      toast(`👥 Created projects/${p.id}/project.json`, 'ok', 4000);
+      this.renderTopbar();
+      await this.selectProject(p.id);
+      if (S.project === p) this.go('#/library/all');
+    },
+    async editProject() {
+      const p = S.project;
+      if (p.problem) { toast(`projects/${p.id}: ${p.problem} Fix the file by hand first.`, 'err', 6000); return; }
+      // A run belongs to the pieces it started with
+      if (AIC.views.runningCount()) { toast('A workflow is running. Wait for it or stop it before editing the project.', 'err', 5000); return; }
+      if (await AIC.views.projectDialog(p)) toast(`👥 Saved projects/${p.id}/project.json`, 'ok', 4000);
+    },
+    /** Views that write in the common library, or that only know it, are not offered inside a project. */
+    notInProject(root, what) {
+      root.append(h('div', { class: 'page' }, h('div', { class: 'card empty' }, h('div', { class: 'e-ico' }, '👥'), h('div', null, `${what} with «${S.project.name}» selected: the pieces of a project are read-only in the app for now.`),
+        h('div', { style: { marginTop: '12px' } }, btn('Switch to the whole library', () => this.selectProject(''), { cls: 'primary' })))));
     },
     async connect() {
       try { S.pendingReconnect ? await S.reconnect() : await S.connectFolder(); toast('Folder connected: changes are saved to files', 'ok'); }
@@ -127,6 +172,7 @@
       menu(anchor, [
         ...C.TYPE_ORDER.map((t) => ({ icon: C.TYPES[t].icon, label: C.TYPES[t].singular, desc: C.TYPES[t].help.split('.')[0], onClick: () => this.go(t === 'workflow' ? '#/workflow/new' : '#/new/' + t) })),
         '-',
+        { icon: '👥', label: 'Project', desc: 'The pieces one squad uses', onClick: () => this.newProject() },
         { icon: 'upload', label: 'Import files…', desc: '.md, .json, SKILL.md, bundle or backup', onClick: () => AIC.views.importDialog() }
       ], { align: 'right' });
     },
@@ -153,8 +199,10 @@
       v.style.overflow = '';
       const V = AIC.views;
       let r;
+      const blocked = !S.project ? '' : parts[0] === 'new' || (parts[0] === 'workflow' && (parts[1] || 'new') === 'new') ? 'You cannot create items' : parts[0] === 'evals' ? 'You cannot evaluate skills' : parts[0] === 'schedules' ? 'You cannot manage schedules' : '';
       try {
-        switch (parts[0]) {
+        if (blocked) this.notInProject(v, blocked);
+        else switch (parts[0]) {
           case '': r = V.dashboard(v); break;
           case 'library': r = V.list(v, parts[1] || 'all'); break;
           case 'item': r = V.editor(v, parts[1], parts[2]); break;
@@ -188,12 +236,15 @@
       const inp = h('input', { type: 'text', placeholder: 'Type to search… (↑↓ to move, Enter to open)', autofocus: true });
       const results = h('div', { class: 'results' });
       const actions = [
-        ...C.TYPE_ORDER.map((t) => ({ label: 'New ' + C.TYPES[t].singular.toLowerCase(), ico: C.TYPES[t].icon, run: () => this.go(t === 'workflow' ? '#/workflow/new' : '#/new/' + t) })),
+        ...(S.project ? [] : C.TYPE_ORDER).map((t) => ({ label: 'New ' + C.TYPES[t].singular.toLowerCase(), ico: C.TYPES[t].icon, run: () => this.go(t === 'workflow' ? '#/workflow/new' : '#/new/' + t) })),
+        { label: 'New project', ico: '👥', run: () => this.newProject() },
+        ...(S.project ? [{ label: 'Edit project ' + S.project.name, ico: '👥', run: () => this.editProject() }] : []),
         { label: 'Export to GitHub Copilot / M365 / Claude…', ico: '📦', run: () => this.go('#/export') },
         { label: 'Check library health', ico: '🩺', run: () => this.go('#/health') },
         { label: 'View runs', ico: '▶️', run: () => this.go('#/runs') },
         { label: 'Schedules', ico: '⏰', run: () => this.go('#/schedules') },
-        { label: 'Import files', ico: '📥', run: () => AIC.views.importDialog() },
+        ...(S.project ? [] : [{ label: 'Import files', ico: '📥', run: () => AIC.views.importDialog() }]),
+        ...[null, ...S.projects].filter((p) => p !== S.project && (p || S.project)).map((p) => ({ label: p ? 'Show project: ' + p.name : 'Show the whole library', ico: p ? '👥' : '📚', run: () => this.selectProject(p ? p.id : '') })),
         { label: S.mode === 'folder' ? 'Reload from disk' : 'Connect folder', ico: '📁', run: () => S.mode === 'folder' ? S.refresh() : this.connect() },
         { label: 'Toggle light/dark theme', ico: '🌓', run: () => this.toggleTheme() },
         { label: 'Guide and best practices', ico: '📖', run: () => this.go('#/guide') },

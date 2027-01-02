@@ -120,3 +120,17 @@ test('the bundle lists files in the same order on every system', () => {
   };
   assert.equal(bundle(), bundle('--require', shim));
 });
+test('--read-only: no edits or commands, remembered by resume, and stronger than AIC_CLAUDE_ARGS', () => {
+  const fake = path.join(dir, 'args.mjs');
+  fs.writeFileSync(fake, `#!${process.execPath}\nconsole.log(JSON.stringify({ type: 'result', result: 'ARGS=' + process.argv.slice(2).join(' ') }));\n`);
+  fs.chmodSync(fake, 0o755);
+  const runs = path.join(dir, 'runs-ro');
+  const aic = (...a) => spawnSync(process.execPath, [CLI, ...a, '--lib', path.join(dir, 'library'), '--runs', runs, '--claude-bin', fake], { encoding: 'utf8', input: '', timeout: 30000, env: { ...process.env, AIC_CLAUDE_ARGS: '--allowedTools Bash' } });
+  const folder = () => path.join(runs, fs.readdirSync(runs)[0]);
+  const steps = () => JSON.parse(fs.readFileSync(path.join(folder(), 'run.json'), 'utf8')).steps.filter((s) => /ARGS=/.test(s.output || '')).map((s) => s.output);
+  assert.equal(aic('run', 'review', '--provider', 'claude-code', '--cwd', dir, '--read-only', '--input', 'topic=x').status, 2);
+  const r = aic('resume', folder(), '--approve');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.ok(steps().length >= 1);
+  steps().forEach((s) => { assert.match(s, /--permission-mode dontAsk/); assert.match(s, /This run is read-only/); assert.doesNotMatch(s, /acceptEdits|allowedTools|can use your tools/); });
+});

@@ -41,7 +41,9 @@
    * Export
    * ======================================================== */
   V.exporter = function (root) {
-    const st = { targets: new Set(['copilot', 'm365']), scope: 'all', tag: '', ids: new Set(), sel: 0 };
+    const project = S.project;
+    const preset = project ? project.targets.filter((t) => C.EXPORTERS[t]) : [];
+    const st = { targets: new Set(preset.length ? preset : ['copilot', 'm365']), scope: 'all', tag: '', ids: new Set(), sel: 0 };
     const page = h('div', { class: 'page' });
     page.append(h('div', { class: 'page-head' }, h('div', null, h('h1', null, '📦 Export to your AIs'), h('p', null, 'Generate each tool\'s native files from the library. Write them straight into your repository folder or download them as a ZIP. Repeat whenever the library changes: the output is deterministic.'))));
     const targets = h('div', { class: 'grid cols-auto', style: { marginBottom: '18px' } });
@@ -59,7 +61,8 @@
     const pickBox = h('div', { class: 'card card-pad hidden', style: { marginBottom: '14px', maxHeight: '260px', overflow: 'auto' } },
       ...C.TYPE_ORDER.filter((t) => S.all(t).length).map((t) => h('div', { style: { marginBottom: '8px' } }, h('div', { class: 'small', style: { fontWeight: 700, marginBottom: '4px' } }, C.TYPES[t].icon + ' ' + C.TYPES[t].label),
         h('div', { class: 'row wrap' }, ...S.all(t).map((it) => h('label', { class: 'check small', style: { marginRight: '12px' } }, h('input', { type: 'checkbox', onchange: (e) => { const k = S.keyOf(it); e.target.checked ? st.ids.add(k) : st.ids.delete(k); draw(); } }), it.name))))));
-    page.append(h('div', { class: 'toolbar' }, h('b', null, 'Scope:'), scopeSel, tagSel, h('div', { class: 'grow' }),
+    // Inside a project the scope is the project: narrowing it could drop its mandatory pieces
+    page.append(h('div', { class: 'toolbar' }, h('b', null, 'Scope:'), project ? h('span', null, `👥 ${project.name} (${S.lib.items.length} items)`) : [scopeSel, tagSel], h('div', { class: 'grow' }),
       btn('Write to folder…', () => writeFolder(), { cls: 'primary', icon: 'folder', disabled: !S.fsSupported, title: S.fsSupported ? 'Pick your repository root' : 'Requiere Chrome/Edge' }),
       btn('Download ZIP', () => zipIt(), { icon: 'download' })));
     page.append(pickBox);
@@ -119,7 +122,7 @@
     }
     async function zipIt() {
       if (!files.length) return;
-      download(`ai-center-${Array.from(st.targets).join('-')}.zip`, AIC.zip(await materialize(files)));
+      download(`ai-center-${project ? project.id + '-' : ''}${Array.from(st.targets).join('-')}.zip`, AIC.zip(await materialize(files)));
     }
     draw();
   };
@@ -128,7 +131,7 @@
    * Health
    * ======================================================== */
   V.health = function (root) {
-    const issues = C.lint(S.lib);
+    const issues = S.issues();
     const err = issues.filter((i) => i.level === 'error'); const warn = issues.filter((i) => i.level === 'warn'); const info = issues.filter((i) => i.level === 'info');
     const score = Math.max(0, Math.round(100 - err.length * 8 - warn.length * 2.5 - info.length * 0.5));
     const color = score > 85 ? 'var(--ok)' : score > 60 ? 'var(--warn)' : 'var(--err)';
@@ -147,7 +150,7 @@
     [...err, ...warn, ...info].forEach((i) => {
       const it = S.get(i.type, i.id);
       list.append(h('div', { class: 'issue', onclick: () => it && AIC.app.openItem(it) }, h('span', { class: 'lvl ' + i.level }),
-        h('div', { class: 'grow' }, h('div', null, h('b', null, (it && it.icon) || C.TYPES[i.type].icon, ' ', i.name || i.id), h('span', { class: 'muted small' }, ' · ' + C.TYPES[i.type].singular)), h('div', { class: 'small' }, i.msg))));
+        h('div', { class: 'grow' }, h('div', null, h('b', null, (it && it.icon) || (C.TYPES[i.type] || { icon: '👥' }).icon, ' ', i.name || i.id), h('span', { class: 'muted small' }, ' · ' + (C.TYPES[i.type] || { singular: 'Project' }).singular)), h('div', { class: 'small' }, i.msg))));
     });
     page.append(list);
     root.append(page);
@@ -158,7 +161,7 @@
    * Settings
    * ======================================================== */
   V.settings = function (root) {
-    const cfg = C.clone(S.lib.config);
+    const cfg = C.clone(S.common.config);
     const page = h('div', { class: 'page' });
     page.append(h('div', { class: 'page-head' }, h('div', null, h('h1', null, '⚙ Settings'), h('p', null, 'Workspace settings are saved in library/ai-center.json (shared with the team). Your personal preferences stay in this browser.'))));
     const fld = (l, el, help) => h('div', { class: 'field' }, h('div', { class: 'lbl' }, l), el, help ? h('div', { class: 'help' }, help) : null);
@@ -189,18 +192,19 @@
       h('div', { class: 'row wrap' },
         S.fsSupported ? btn(S.mode === 'folder' ? 'Change folder' : 'Connect folder', () => S.connectFolder().then(() => { toast('Folder connected', 'ok'); AIC.app.route(); }).catch((e) => e.name !== 'AbortError' && toast(e.message, 'err')), { icon: 'folder', cls: 'primary' }) : null,
         btn('Download library (ZIP)', () => V.downloadLibraryZip(), { icon: 'download' }),
-        btn('Download library.bundle.js', () => download('library.bundle.js', C.serializeBundle(S.lib), 'text/javascript'), { icon: 'download', title: 'To share the library without a folder: put it in library/' }),
-        btn('Import…', () => V.importDialog(), { icon: 'upload' }),
+        btn('Download library.bundle.js', () => download('library.bundle.js', C.serializeBundle(S.common, S.projects), 'text/javascript'), { icon: 'download', title: 'To share the library without a folder: put it in library/' }),
+        S.project ? null : btn('Import…', () => V.importDialog(), { icon: 'upload' }),
         S.mode !== 'folder' && S.localChanges() ? btn('Discard local drafts', async () => { if (await confirmDialog('Changes made in this browser that are not in files will be lost.', { danger: true, ok: 'Discard' })) { S.clearOverlay(); S.loadFromBundle(); S.emit('load'); toast('Drafts discarded'); } }, { cls: 'danger' }) : null));
     page.append(h('div', { class: 'grid cols-2', style: { alignItems: 'start' } }, h('div', { class: 'col', style: { gap: '14px' } }, ws, models), h('div', { class: 'col', style: { gap: '14px' } }, me, storage)));
     root.append(page);
   };
 
   V.downloadLibraryZip = function () {
-    const files = C.libraryToFiles(S.lib).map((f) => ({ path: 'library/' + f.path, data: C.contentToData(f.content) }));
-    files.push({ path: 'library/library.bundle.js', data: C.serializeBundle(S.lib) });
+    const files = C.libraryToFiles(S.common).map((f) => ({ path: 'library/' + f.path, data: C.contentToData(f.content) }));
+    S.projects.forEach((p) => C.projectToFiles(p).forEach((f) => files.push({ path: `projects/${p.id}/${f.path}`, data: C.contentToData(f.content) })));
+    files.push({ path: 'library/library.bundle.js', data: C.serializeBundle(S.common, S.projects) });
     download(`ai-center-library-${C.today()}.zip`, AIC.zip(files));
-    toast('Unzip it over the framework folder (replaces library/)', 'ok', 4500);
+    toast('Unzip it over the framework folder (replaces library/ and projects/)', 'ok', 4500);
   };
 
   /* ======================================================== *

@@ -6,7 +6,7 @@
 window.AIC_BUNDLE = {
  "format": "ai-center-bundle",
  "version": "1.0.0",
- "generatedAt": "2026-12-26T18:25:55.414Z",
+ "generatedAt": "2027-01-02T00:41:11.499Z",
  "files": [
   {
    "path": "ai-center.json",
@@ -663,6 +663,46 @@ window.AIC_BUNDLE = {
   {
    "path": "hooks/session-context.hook.json",
    "content": "{\n  \"name\": \"Repository context at session start\",\n  \"description\": \"At session start, gives the agent the current branch, number of uncommitted files and the last 3 commits. Use it so agents start with an accurate picture of the repository.\",\n  \"icon\": \"🧭\",\n  \"event\": \"sessionStart\",\n  \"timeout\": 10,\n  \"tags\": [\n    \"context\",\n    \"git\"\n  ],\n  \"audience\": [\n    \"dev\"\n  ],\n  \"targets\": [\n    \"claude\",\n    \"copilot\",\n    \"cursor\"\n  ],\n  \"status\": \"stable\",\n  \"version\": \"1.0.0\",\n  \"author\": \"AI Center\",\n  \"updated\": \"2026-12-09\",\n  \"script\": \"#!/usr/bin/env bash\\n# At session start, gives the agent a short picture of the repository: branch, pending changes and recent commits.\\n# Claude Code adds this output to the context; other tools log it.\\nset -uo pipefail\\ngit rev-parse --is-inside-work-tree >/dev/null 2>&1 || exit 0\\necho \\\"## Repository state\\\"\\necho \\\"- Branch: $(git branch --show-current 2>/dev/null || echo detached)\\\"\\necho \\\"- Uncommitted changes: $(git status --porcelain 2>/dev/null | wc -l | tr -d ' ') file(s)\\\"\\necho \\\"- Recent commits:\\\"\\ngit log --oneline -3 2>/dev/null | sed 's/^/  - /'\\nexit 0\\n\"\n}\n"
+  }
+ ],
+ "projects": [
+  {
+   "id": "payments",
+   "files": [
+    {
+     "path": "project.json",
+     "content": "{\n  \"name\": \"Payments\",\n  \"description\": \"Fictional example: a development squad that owns card payments and bank reconciliation.\",\n  \"area\": \"Operations\",\n  \"owners\": [\n    \"Payments squad\"\n  ],\n  \"uses\": [\n    \"workflow:bugfix\",\n    \"agent:architect\"\n  ],\n  \"targets\": [\n    \"copilot\"\n  ]\n}\n"
+    },
+    {
+     "path": "skills/bank-reconciliation/SKILL.md",
+     "content": "---\nname: bank-reconciliation\ndescription: Matches the acquirer's settlement file against our captures and explains each difference. Use it when a settlement does not add up or before closing the day.\nmetadata:\n  title: Bank reconciliation\n  icon: 🏦\n  tags: payments, reconciliation\n  audience: dev, ops\n  targets: copilot, any\n  status: draft\n  version: \"1.0.0\"\n  author: Payments squad\n  updated: 2027-01-01\n---\n\n# Bank reconciliation\n\n> Fictional example.\n\n1. Ask for the settlement file and the captures of the same dates. Stop if either is missing.\n2. Match by provider reference. Use amount and date only to suggest a match, never to confirm it.\n3. Classify each difference:\n\n| Difference | Usual cause |\n|---|---|\n| Capture without settlement | Settled the next day, or rejected |\n| Settlement without capture | Lost event in payments-api |\n| Different amount | Fee, partial refund or currency conversion |\n\n4. Return a table with reference, both amounts, difference, cause and next step, and check that the differences add up to the total gap.\n\nDo not correct the ledger: propose the reversing entry for a person to approve.\n"
+    },
+    {
+     "path": "knowledge/reference-architecture.md",
+     "content": "---\nname: Payments architecture\ndescription: Components, integrations and constraints of the payments system. Use it for technical designs and reviews.\nicon: 🏗️\nkind: architecture\ntags: [architecture, payments]\naudience: [all]\ntargets: [any]\nstatus: draft\nversion: \"1.0.0\"\nauthor: Payments squad\nupdated: 2027-01-01\n---\n\n> Fictional example.\n\n## Components\n| Component | Responsibility | Technology |\n|---|---|---|\n| payments-api | Authorizations, captures and refunds | Node.js + TypeScript |\n| reconciler | Daily matching of settlements and captures | Node.js batch job |\n| ledger | Immutable record of movements | PostgreSQL |\n\n## Constraints\n- Card numbers never reach our systems: only the provider's token is stored.\n- Every write operation takes an idempotency key.\n- Amounts are integers in the minor unit (cents), always with their currency.\n- Ledger entries are never updated or deleted: errors are fixed with a reversing entry.\n"
+    },
+    {
+     "path": "knowledge/glossary.md",
+     "content": "---\nname: Payments glossary\ndescription: Payments terms and their exact meaning. Use it whenever a task mentions charges, refunds or settlements.\nicon: 📖\nkind: glossary\ntags: [domain, payments]\naudience: [all]\ntargets: [any]\nstatus: draft\nversion: \"1.0.0\"\nauthor: Payments squad\nupdated: 2027-01-01\n---\n\n> Fictional example.\n\n| Term | Definition | Not to be confused with |\n|---|---|---|\n| Authorization | The bank reserves the amount; no money has moved yet. | Capture |\n| Capture | The reserved amount is actually charged. | Authorization |\n| Settlement | The acquirer pays us the captured amounts, grouped by day and minus fees. | Capture |\n| Refund | We return money that was already captured. | Chargeback |\n| Chargeback | The customer's bank claims the money back. | Refund |\n"
+    }
+   ]
+  },
+  {
+   "id": "people",
+   "files": [
+    {
+     "path": "project.json",
+     "content": "{\n  \"name\": \"People\",\n  \"description\": \"Fictional example: a business area without squads that works in Copilot M365.\",\n  \"area\": \"Human Resources\",\n  \"owners\": [\n    \"People team\"\n  ],\n  \"uses\": [\n    \"workflow:meeting-to-actions\"\n  ],\n  \"targets\": [\n    \"m365\"\n  ]\n}\n"
+    },
+    {
+     "path": "workflows/onboarding-plan.workflow.json",
+     "content": "{\n  \"name\": \"Onboarding plan\",\n  \"description\": \"Prepares the 90-day plan of a new hire and the welcome email. Use it when someone signs and has a start date.\",\n  \"icon\": \"👋\",\n  \"tags\": [\n    \"people\",\n    \"onboarding\"\n  ],\n  \"audience\": [\n    \"business\"\n  ],\n  \"targets\": [\n    \"m365\",\n    \"any\"\n  ],\n  \"status\": \"draft\",\n  \"version\": \"1.0.0\",\n  \"author\": \"People team\",\n  \"updated\": \"2027-01-01\",\n  \"inputs\": [\n    {\n      \"name\": \"role\",\n      \"label\": \"Role and team\",\n      \"description\": \"Do not include personal data\",\n      \"required\": true\n    },\n    {\n      \"name\": \"goals\",\n      \"label\": \"What the manager expects in 90 days\",\n      \"required\": true\n    }\n  ],\n  \"nodes\": [\n    {\n      \"id\": \"start\",\n      \"type\": \"start\",\n      \"title\": \"Start\",\n      \"x\": 40,\n      \"y\": 180\n    },\n    {\n      \"id\": \"plan\",\n      \"type\": \"step\",\n      \"title\": \"90-day plan\",\n      \"agent\": \"business-assistant\",\n      \"instructions\": \"Write a 90-day onboarding plan for: {{role}}\\n\\nWhat the manager expects:\\n{{goals}}\\n\\nReturn a table with week, goal, who helps and how we will know it went well. Mark what is missing as [pending].\",\n      \"outputKey\": \"plan\",\n      \"x\": 300,\n      \"y\": 180\n    },\n    {\n      \"id\": \"review\",\n      \"type\": \"human\",\n      \"title\": \"Manager reviews the plan\",\n      \"owner\": \"Manager\",\n      \"instructions\": \"Check that the goals are realistic and that every person named has agreed.\",\n      \"x\": 580,\n      \"y\": 180\n    },\n    {\n      \"id\": \"email\",\n      \"type\": \"step\",\n      \"title\": \"Welcome email\",\n      \"agent\": \"business-assistant\",\n      \"instructions\": \"Write the welcome email from this approved plan, with only the first week:\\n\\n{{plan}}\\n\\nLeave the name as [name].\",\n      \"outputKey\": \"email\",\n      \"x\": 860,\n      \"y\": 180\n    },\n    {\n      \"id\": \"end\",\n      \"type\": \"end\",\n      \"title\": \"Ready to send\",\n      \"x\": 1140,\n      \"y\": 180\n    }\n  ],\n  \"edges\": [\n    {\n      \"id\": \"e1\",\n      \"from\": \"start\",\n      \"to\": \"plan\"\n    },\n    {\n      \"id\": \"e2\",\n      \"from\": \"plan\",\n      \"to\": \"review\"\n    },\n    {\n      \"id\": \"e3\",\n      \"from\": \"review\",\n      \"to\": \"email\",\n      \"label\": \"approved\"\n    },\n    {\n      \"id\": \"e4\",\n      \"from\": \"review\",\n      \"to\": \"plan\",\n      \"label\": \"changes\"\n    },\n    {\n      \"id\": \"e5\",\n      \"from\": \"email\",\n      \"to\": \"end\"\n    }\n  ]\n}\n"
+    },
+    {
+     "path": "knowledge/glossary.md",
+     "content": "---\nname: People glossary\ndescription: Human Resources terms and their exact meaning. Use it whenever a task mentions hiring, onboarding or reviews.\nicon: 📖\nkind: glossary\ntags: [domain, people]\naudience: [all]\ntargets: [any]\nstatus: draft\nversion: \"1.0.0\"\nauthor: People team\nupdated: 2027-01-01\n---\n\n> Fictional example.\n\n| Term | Definition | Not to be confused with |\n|---|---|---|\n| Candidate | Person in a selection process, without a contract. | New hire |\n| New hire | Person with a signed contract in their first 90 days. | Candidate |\n| Buddy | Colleague who helps a new hire day to day. | Manager |\n| Review | Twice-a-year conversation about performance and goals. | Probation check |\n"
+    }
+   ]
   }
  ]
 };

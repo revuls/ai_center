@@ -693,8 +693,9 @@
     });
     return files;
   }
-  function serializeBundle(lib) {
+  function serializeBundle(lib, projects) {
     const payload = { format: 'ai-center-bundle', version: VERSION, generatedAt: new Date().toISOString(), files: libraryToFiles(lib) };
+    if (projects && projects.length) payload.projects = projects.map((p) => ({ id: p.id, files: projectToFiles(p) }));
     return '/* AI Center · library.bundle.js\n * Snapshot generated automatically from the files in /library.\n' +
       ' * Lets you open index.html with a double click (file://) and browse the library without a server.\n * DO NOT edit by hand: edit the .md/.json files or use the app.\n */\n' +
       'window.AIC_BUNDLE = ' + JSON.stringify(payload, null, 1) + ';\n';
@@ -799,7 +800,44 @@
     }
     return { id, name: String(config.name || id), description: String(config.description || ''), area: String(config.area || ''),
       owners: arr(config.owners).map(String), uses: uniq(arr(config.uses).map(String)), targets: arr(config.targets).map(String),
-      problem, items: libraryFromFiles(files).items };
+      problem, manifest: f ? f.content : null, items: libraryFromFiles(files).items };
+  }
+  /** Fields of project.json that a form or the CLI can set. */
+  function projectFields(data) {
+    const text = (v) => String(v || '').trim();
+    const list = (v) => uniq(arr(v).map(text));
+    const name = text(data && data.name);
+    if (!/[\p{L}\p{N}]/u.test(name)) throw new Error('Give the project a name');
+    return { name, description: text(data.description), area: text(data.area), owners: list(data.owners), uses: list(data.uses), targets: list(data.targets) };
+  }
+  /** A new project: only the known fields, and the id taken from the name. */
+  function newProject(data) {
+    const manifest = projectFields(data);
+    return projectFromFiles(slugify(manifest.name).replace(/-+$/, ''), [{ path: 'project.json', content: JSON.stringify(manifest, null, 2) + '\n' }]);
+  }
+  /**
+   * The project.json text with the changes of a form. The folder (id) and the fields the form does not know stay.
+   * `base` is the text the form was opened with: if the file is different now, somebody else changed it.
+   */
+  function editProject(lib, project, data, base) {
+    if (project.problem) throw new Error(project.problem);
+    if (project.manifest !== base) throw new Error('Somebody has changed project.json since it was loaded. Reload to see it and try again.');
+    const before = JSON.parse(project.manifest);
+    const after = Object.assign({}, before, projectFields(data));
+    // Empty fields that were not there do not need to appear
+    Object.keys(after).forEach((k) => { if (!(k in before) && !after[k].length) delete after[k]; });
+    if (JSON.stringify(after) === JSON.stringify(before)) return project.manifest;
+    const manifest = JSON.stringify(after, null, 2) + '\n';
+    const next = Object.assign(projectFromFiles(project.id, [{ path: 'project.json', content: manifest }]), { items: project.items });
+    const errors = (p) => lintProject(lib, p).filter((i) => i.level === 'error').map((i) => i.msg);
+    const known = new Set(errors(project));
+    const added = errors(next).filter((m) => !known.has(m));
+    if (added.length) throw new Error(added.join(' '));
+    return manifest;
+  }
+  function projectToFiles(p) {
+    const files = libraryToFiles({ items: p.items }).filter((f) => f.path !== 'ai-center.json');
+    return p.manifest === null ? files : [{ path: 'project.json', content: p.manifest }, ...files];
   }
   /** Keys (type:id) an item needs to work. Handoffs are left out: they are optional and would chain most agents. */
   function itemDeps(it) {
@@ -872,6 +910,41 @@
     const own = new Set(view.items.filter((i) => i._project).map(itemKey));
     lint(view).forEach((i) => { if (own.has(itemKey(i)) || (i.level === 'error' && !known.has(itemKey(i) + i.msg))) issues.push(i); });
     return issues;
+  }
+
+  /**
+   * What sharing a project's own item means: it moves to the common library and the project lists it in `uses`.
+   * `blockers` stop it, `notes` are for the person to confirm, `manifest` is the new project.json. Nothing is modified.
+   */
+  function planShare(lib, projects, projectId, key) {
+    const project = (projects || []).find((p) => p.id === projectId);
+    if (!project) throw new Error('Project not found: ' + projectId);
+    if (project.problem) throw new Error(project.problem);
+    const item = project.items.find((i) => itemKey(i) === key);
+    if (!item) throw new Error(`${key} is not an own item of ${project.name}.`);
+    const uses = uniq([...project.uses, key]);
+    const manifest = JSON.stringify(Object.assign({}, JSON.parse(project.manifest), { uses }), null, 2) + '\n';
+    const plan = { item, manifest, blockers: [], notes: [] };
+    const common = new Map(lib.items.map((i) => [itemKey(i), i]));
+    if (common.has(key)) { plan.blockers.push(`The common library already has ${key}. Sharing this one would overwrite it for everybody: give it another id, or edit the common one.`); return plan; }
+    const own = new Set(project.items.map(itemKey));
+    itemDeps(item).forEach((k) => {
+      if (!common.has(k)) plan.blockers.push(own.has(k) ? `It needs ${k}, which is also only in ${project.name}. Share that one first.` : `It needs ${k}, which does not exist.`);
+      else if (own.has(k)) plan.notes.push(`${project.name} has its own ${k}. The other projects will use the common one with this item, or theirs.`);
+    });
+    const after = { config: lib.config, items: [...lib.items, item] };
+    const moved = Object.assign({}, project, { uses, manifest, items: project.items.filter((i) => i !== item) });
+    if (!plan.blockers.length) {
+      // Anything that is correct now and would stop being so, in the common library or in any project
+      const errors = (l, ps) => [...lint(l).map((i) => ['library', i]), ...ps.flatMap((p) => lintProject(l, p).map((i) => ['projects/' + p.id, i]))]
+        .filter(([, i]) => i.level === 'error').map(([where, i]) => `${where} › ${itemKey(i)}: ${i.msg}`);
+      const before = new Set(errors(lib, projects));
+      if (lintProject(lib, project).some((i) => i.level === 'error' && itemKey(i) === key)) plan.blockers.push('It has errors. Fix them first: see Health.');
+      else errors(after, projects.map((p) => (p === project ? moved : p))).filter((e) => !before.has(e)).forEach((e) => plan.blockers.push(e));
+    }
+    if (mandatoryItems(after).includes(item)) plan.notes.push(`It will apply to every project, whether they choose it or not: it is a ${item.type === 'hook' ? 'guardrail hook' : 'global instruction'}.`);
+    projects.filter((p) => p !== project && p.items.some((i) => itemKey(i) === key)).forEach((p) => plan.notes.push(`${p.name} has its own ${key} and will keep using it.`));
+    return plan;
   }
 
   function newItem(type, partial, opts) {
@@ -2486,7 +2559,7 @@
     RESOURCE_MAX_BYTES, isBinary, b64ToBytes, bytesToB64, contentFromBytes, contentToData, contentSize, isExecutable, skillResources,
     FILE_LIMITS, IGNORED_DIRS, isTextFile, ATTACH_LIMITS, mimeOf, isVisionImage, fmtBytes, attachment, limitAttachments, anthropicContent, openaiContent, isIgnoredPath, globToRegex, safePattern, matchPaths, limitFiles, formatFiles, fileValue, isFileValue, inputText, referencedNames, contextPatterns,
     lint, validateWorkflow,
-    PROJECT_ID_RE, projectFromFiles, projectLib, lintProject, mandatoryItems, itemDeps,
+    PROJECT_ID_RE, projectFromFiles, projectToFiles, newProject, editProject, planShare, projectLib, lintProject, mandatoryItems, itemDeps,
     workflowRunbook, agentsMd, mermaid, m365Package, m365Instructions, agentBuilderGuide,
     exportCopilot, exportClaude, exportCursor, exportM365, exportGeneric, exportTargets
   };

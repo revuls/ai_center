@@ -225,6 +225,7 @@ Every type has a short list of best practices (`BEST_PRACTICES` in `assets/js/co
   - Claude engines accept ids (`claude-opus-5-6`) and display names (`Claude Opus 5.6`); Claude Code also accepts aliases (`opus`).
   - The other engines use a preferred model only if it is in their list (`models` in `ai-center.json`, or the list loaded from the provider). An exact id set on the node is always sent.
 - Without a terminal (cron, CI) a human review is never approved by itself: the run stops with status `pending-review`. `--auto-approve` approves every review.
+- From the CLI, agents with tools can edit files and run commands in `--cwd`. `--read-only` prevents it (Claude Code, Copilot CLI and Codex); `check` nodes still run. Use it when they read documents from others. In the app that permission is off unless you turn it on.
 - Exit codes of `aic run`: `0` completed, `1` error, `2` waiting for a human review.
 
 ### Input and context files
@@ -305,6 +306,7 @@ What one squad uses. `projects/` sits next to `library/`, and each project can h
 - **targets**: default targets of `export`: `copilot`, `m365`, `claude`, `cursor`, `generic`.
 - **area** and **owners** are informative.
 - `--project <id>` works in `list`, `lint`, `export`, `runbook`, `run`, `resume` and `new`; other commands refuse it. `lint` without it checks the common library and every project.
+- In the app, the selector at the top does the same as `--project`. **➕ New project…** creates `project.json` from a form (with the folder connected or through `serve`). **Share**, on an own item, moves its files to `library/` and adds it to the project's `uses`; the other projects then add it to theirs. It refuses items that replace a common one or need another item that is only in the project. **Edit project** changes `project.json` with the same form; the folder name does not change. The pieces are read-only there while a project is selected; creating items, schedules and skill evaluations need *Whole library*.
 - A run remembers its project, so `resume` does not need the flag.
 
 ## Resuming a run
@@ -326,6 +328,6 @@ node cli/aic.mjs resume runs/<folder> --approve           # also --changes "…"
 ## Other files
 
 - `ai-center.json`: workspace configuration (`workspace`, `description`, `defaultTargets`, `areas` (shared list of Tribes/Areas suggested in the editor), `models` (models offered per engine, e.g. `{ "copilot": ["…"], "claude": ["opus", "sonnet"] }`), `organization`, `websiteUrl`, `privacyUrl`, `termsUrl`, `accentColor`).
-- `library.bundle.js`: generated snapshot (do not edit). Regenerate with `node cli/aic.mjs bundle`.
+- `library.bundle.js`: generated snapshot of the library and the projects (do not edit). Regenerate with `node cli/aic.mjs bundle`.
 - `runs/<date>-eval-<skill>/` and `runs/<date>-improve-<skill>/`: `result.json` and `REPORT.md`.
 - `runs/<date>-<workflow>/`: `run.json`, `REPORT.md` and one file per step.
