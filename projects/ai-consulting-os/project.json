@@ -1,0 +1,13 @@
+{
+  "name": "AI Consulting OS",
+  "description": "A consulting copilot to discover, map, diagnose and redesign any department of any organization. The consultant decides; the agents investigate and propose.",
+  "area": "Consulting",
+  "owners": [
+    "AI-COS maintainer"
+  ],
+  "uses": [],
+  "targets": [
+    "claude",
+    "copilot"
+  ]
+}

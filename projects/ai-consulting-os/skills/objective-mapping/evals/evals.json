@@ -1,0 +1,75 @@
+{
+  "target": 85,
+  "cases": [
+    {
+      "id": "activity-to-result",
+      "prompt": "Map the objectives as JSON.\nSTR-01: Keep current customers. PRB-01: Claims are answered in 9 days on average → customers leave (EV-02).\nEV-03 (head of service): 'We want to implement a ticketing tool and answer in 2 days by June 2027.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "The objective is about answering claims in 2 days, not about implementing a tool"
+        },
+        {
+          "type": "judge",
+          "value": "Baseline is 9 days, target 2 days and deadline June 2027"
+        },
+        {
+          "type": "judge",
+          "value": "The objective links to PRB-01 or STR-01"
+        },
+        {
+          "type": "contains",
+          "value": "OBJ-01"
+        }
+      ]
+    },
+    {
+      "id": "no-invented-target",
+      "prompt": "Objectives as JSON. EV-01 (operations manager): 'We have to make fewer picking errors.' There is nothing else.",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "Baseline, target and deadline are null or declared unknown, with no invented figures"
+        },
+        {
+          "type": "judge",
+          "value": "A question asks for the current number or rate of picking errors"
+        }
+      ]
+    },
+    {
+      "id": "orphan",
+      "holdout": true,
+      "prompt": "Objectives as JSON. STR-01: Reduce debt. EV-05 (IT manager): 'This year's objective is to move everything to microservices.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "The answer says, as a statement or as a question, that the link between microservices and reducing debt is not shown by the sources"
+        },
+        {
+          "type": "judge",
+          "value": "Moving to microservices is treated as an activity, or the result behind it is asked for"
+        }
+      ]
+    },
+    {
+      "id": "two-objectives-one-link",
+      "holdout": true,
+      "prompt": "Objectives as JSON. STR-01: Open in Portugal in 2028. EV-07 (committee minutes): 'To open in Portugal we need the web shop in Portuguese by March 2028.' EV-08 (HR manager): 'I also want the whole team to do the leadership course.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "The Portuguese web shop objective is linked to STR-01"
+        },
+        {
+          "type": "judge",
+          "value": "The leadership course is not linked to STR-01"
+        },
+        {
+          "type": "judge",
+          "value": "The answer says or asks what result the leadership course should achieve, or that its link is missing"
+        }
+      ]
+    }
+  ]
+}

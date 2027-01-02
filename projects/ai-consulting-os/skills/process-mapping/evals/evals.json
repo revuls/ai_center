@@ -1,0 +1,83 @@
+{
+  "target": 85,
+  "cases": [
+    {
+      "id": "boundaries-and-wait",
+      "prompt": "Map this process as JSON. EV-01 (accountant): 'When an invoice arrives by email I type it into the ERP. Then the manager approves it, he only looks at it on Fridays. Once approved I send the payment.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "The trigger is the arrival of the invoice"
+        },
+        {
+          "type": "judge",
+          "value": "There is a waiting point for the Friday approval"
+        },
+        {
+          "type": "judge",
+          "value": "Typing and approving are separate activities with different roles"
+        },
+        {
+          "type": "not_regex",
+          "value": "\\b([Aa]utomat\\w*|OCR|RPA)\\b"
+        }
+      ]
+    },
+    {
+      "id": "deduced-step",
+      "prompt": "Map as JSON. EV-01 (store clerk): 'The customer brings the product back and, two days later, gets the money.' Nothing else is known.",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "Every step between bringing the product back and getting the money that the clerk did not mention has basis hypothesis or appears only as a question (being listed as an activity with basis hypothesis is correct)"
+        },
+        {
+          "type": "judge",
+          "value": "The step that pays the refund has no role, or its role is marked as unknown or to confirm"
+        },
+        {
+          "type": "judge",
+          "value": "The answer contains at least one question about what is not known of the process"
+        }
+      ]
+    },
+    {
+      "id": "exceptions",
+      "holdout": true,
+      "prompt": "Map as JSON. EV-01 (planner): 'I publish the shifts on the 20th. If somebody is off sick I redo them by phone, that happens most weeks.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "The sick leave case is an exception with the frequency as stated (most weeks) and not converted into a number"
+        },
+        {
+          "type": "contains",
+          "value": "exceptions"
+        },
+        {
+          "type": "judge",
+          "value": "The trigger or timing of the 20th is recorded"
+        }
+      ]
+    },
+    {
+      "id": "unknown-approver",
+      "holdout": true,
+      "prompt": "Map as JSON. EV-01 (warehouse worker): 'I fill in the form for a new forklift, it gets approved and a week later it arrives.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "The approval has no role, or its role is marked as unknown"
+        },
+        {
+          "type": "judge",
+          "value": "A question asks who approves the request"
+        },
+        {
+          "type": "judge",
+          "value": "The week until delivery is recorded as stated"
+        }
+      ]
+    }
+  ]
+}

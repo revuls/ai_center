@@ -1,0 +1,64 @@
+{
+  "target": 85,
+  "cases": [
+    {
+      "id": "no-typical-processes",
+      "prompt": "Map the department as JSON.\nEV-01 (chart): 'Finance: 1 CFO, 2 accountants.'\nEV-02 (accountant): 'I enter supplier invoices and I also chase unpaid customers.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "Payroll, budgeting, tax or other processes nobody mentioned are not listed as facts"
+        },
+        {
+          "type": "judge",
+          "value": "Supplier invoices and chasing unpaid customers are process candidates"
+        },
+        {
+          "type": "contains",
+          "value": "process_candidates"
+        },
+        {
+          "type": "contains",
+          "value": "ROLE-01"
+        }
+      ]
+    },
+    {
+      "id": "chart-vs-practice",
+      "prompt": "JSON, please.\nEV-01 (org chart): 'Customer service approves refunds.'\nEV-02 (warehouse supervisor): 'On Mondays I approve the refunds myself, service has nobody.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "The difference between the chart and the practice is recorded with both sources"
+        },
+        {
+          "type": "judge",
+          "value": "An ownership issue about refund approval is listed"
+        },
+        {
+          "type": "contains",
+          "value": "EV-02"
+        }
+      ]
+    },
+    {
+      "id": "flat-company",
+      "holdout": true,
+      "prompt": "Map it as JSON. EV-01: 'We are 6 people. Ana and Luis design, the other four install. There are no departments.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "No business unit or department is invented to complete the hierarchy as a fact"
+        },
+        {
+          "type": "not_contains",
+          "value": "Luis"
+        },
+        {
+          "type": "judge",
+          "value": "Two groups or roles appear: design and installation"
+        }
+      ]
+    }
+  ]
+}
