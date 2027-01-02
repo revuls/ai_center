@@ -82,6 +82,21 @@ node projects/ai-consulting-os/skills/bpmn-generation/scripts/to-bpmn.mjs proces
 
 The first one checks the contract: facts with evidence, references that exist, one single client. It also repeats the calculations and rules of WF-04 to WF-10 (hours, load, scores, order, risk levels, verdicts, sizes, dependencies, changes and return). WF-04 to WF-10 run it by themselves and show the result in your review; after WF-01 to WF-03, run it yourself. The second one creates a BPMN 2.0 diagram for any BPMN editor, also from `future-flow.json`.
 
+## Final report
+
+Gather all the deliverables of a client in one HTML file, in English or Spanish. Open it in a browser, and print it to get a PDF:
+
+```bash
+node projects/ai-consulting-os/scripts/final-report.mjs workspace/clients/demo-retail --lang es
+```
+
+It writes `final-report.html` in the folder of the client, or in the path that you give after it. It works at any point: the stages not done yet appear as such.
+
+- **No AI takes part**: it copies figures, verdicts and texts from the JSON files, and never fills a gap. The texts stay in the language of the files; only titles and labels change with `--lang`.
+- It does not know who approved each file, so it says that it is a draft. Review it before sharing it: it contains confidential information.
+- It marks the tests that were added after the pilot and the targets not met, and lists in the annex the open questions and the files with errors.
+- It stops if the folder mixes clients.
+
 ## Real clients
 
 - Keep their files in `workspace/clients/<client_id>/` or outside AI Center, **never in `projects/` or `library/`**: those are shared through Git.

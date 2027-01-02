@@ -7,6 +7,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { checkDelivery, checkDesign, checkEnvelope, checkFigures, checkFiles, checkFlow } from '../projects/ai-consulting-os/scripts/validate-contract.mjs';
+import { finalReport, readDeliverables } from '../projects/ai-consulting-os/scripts/final-report.mjs';
 import { toBpmn } from '../projects/ai-consulting-os/skills/bpmn-generation/scripts/to-bpmn.mjs';
 
 const DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '../projects/ai-consulting-os');
@@ -237,4 +238,30 @@ test('the validator applies the rules of plans, KPIs, tests, value and improveme
 
   const d = (decision) => ({ decisions: [{ initiative: 'INI-01', decision, decides: 'CFO', next_step: { what: '…', role: '…' } }], signals: [{ id: 'PRB-1001', kind: 'idea', goes_to: 'WF-04' }] });
   ok(d('keep')); bad(d('extend'), /decision is stop/, [{ tests: [], acceptance: a('reject') }]);
+});
+
+test('the final report gathers the deliverables without hiding bad results', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aicos-report-'));
+  const put = (file, workflow, data, x = {}) => { const f = path.join(dir, file); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify({ contract: 'aicos/1.0', client_id: 'demo', workflow, status: 'partial', summary: '', missing: [], sources: [], ...x, data })); };
+  const q = (question) => [{ id: 'GAP-01', question, ask: 'Head of finance', blocking: true }];
+  const check = (n, result, observed) => ({ n, question: 'Question ' + n, severity: 'blocking', expected: '0', observed, result });
+  try {
+    put('onboarding/client-profile.json', 'wf-01-client-onboarding', { objectives: [{ id: 'OBJ-01', text: '<script>alert(1)</script>', baseline: null, target: '4', owner: 'CFO', basis: 'fact' }] }, { missing: q('How many invoices arrive each month?') });
+    put('roadmap/roadmap.json', 'wf-06-transformation-roadmap', { initiatives: [{ id: 'INI-01', name: 'Matching rule', wave: 1, order: 1 }, { id: 'INI-02', name: 'Form', wave: 2, order: 2 }], waves: [] }, { missing: q('How many invoices arrive in each month?') });
+    put('initiatives/ini-01/acceptance-tests.json', 'wf-07-implementation-planning', { tests: [check(1, 'not_tested', null)], acceptance: null }, { missing: q('Who signs the payment of suppliers?') });
+    put('initiatives/ini-01/evaluation.json', 'wf-08-solution-evaluation', { tests: [check(1, 'fail', '3 of 204'), check(2, 'fail', 'late')], acceptance: { verdict: 'reject', reason: 'Test 1', conditions: [] } });
+    put('initiatives/ini-01/value-2027-q1.json', 'wf-09-value-measurement', { measured: [{ id: 'MV-01', name: 'Wrong matches', unit: '%', before: null, after: 1.5, result: 'not_comparable', target: 0, target_met: 'no', other_causes: [] }], value: [{ benefits: [], costs: [], costs_complete: 'no', totals: { status: 'not_calculable', why_not: 'No cash benefit' } }] });
+    const en = finalReport(readDeliverables(dir)); const part = (id, html = en) => html.split(`<section id="${id}">`)[1].split('</section>')[0];
+    assert.ok(!en.includes('<script>')); assert.match(en, /&lt;script&gt;/);
+    assert.match(part('glance'), /reject<[^]*not comparable<[^]*target not met<[^]*INI-02[^]*Not evaluated[^]*WF-10<\/td>[^]*Not done yet/);
+    assert.equal(part('initiatives').split('Added after the pilot').length, 2);
+    assert.match(part('initiatives'), /<b>2<\/b> Question 2<br><em>Added after the pilot/);
+    assert.match(part('initiatives'), /not calculable<\/span> No cash benefit/);
+    assert.equal(part('annex').split('<b>GAP-01</b>').length, 3, 'the repeated question once, the different one apart');
+    assert.ok(!/undefined|\[object|NaN/.test(en));
+    const es = finalReport(readDeliverables(dir), { lang: 'es', problems: { 'roadmap/roadmap.json': ['no summary'] } });
+    assert.match(part('glance', es), /rechazar<[^]*meta incumplida<[^]*WF-06<\/td>[^]*con errores de forma/); assert.match(part('annex', es), /no summary/);
+    put('other.json', 'wf-01-client-onboarding', {}, { client_id: 'other' });
+    assert.throws(() => readDeliverables(dir), /mixes clients/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
