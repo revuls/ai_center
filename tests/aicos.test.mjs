@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { checkDesign, checkEnvelope, checkFigures, checkFiles, checkFlow } from '../projects/ai-consulting-os/scripts/validate-contract.mjs';
+import { checkDelivery, checkDesign, checkEnvelope, checkFigures, checkFiles, checkFlow } from '../projects/ai-consulting-os/scripts/validate-contract.mjs';
 import { toBpmn } from '../projects/ai-consulting-os/skills/bpmn-generation/scripts/to-bpmn.mjs';
 
 const DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '../projects/ai-consulting-os');
@@ -86,7 +86,7 @@ test('a parent may come from another file of the same client, never from another
 
 test('the engine understands both answers of the quality gate, and only "ready" skips the correction', async () => {
   const C = createRequire(import.meta.url)('../assets/js/core.js');
-  for (const id of ['wf-01-client-onboarding', 'wf-02-department-discovery', 'wf-03-process-mapping', 'wf-04-ai-opportunity-assessment', 'wf-05-solution-design', 'wf-06-transformation-roadmap']) {
+  for (const id of ['wf-01-client-onboarding', 'wf-02-department-discovery', 'wf-03-process-mapping', 'wf-04-ai-opportunity-assessment', 'wf-05-solution-design', 'wf-06-transformation-roadmap', 'wf-07-implementation-planning', 'wf-08-solution-evaluation', 'wf-09-value-measurement', 'wf-10-continuous-improvement']) {
     const edges = JSON.parse(read(`workflows/${id}.workflow.json`)).edges.filter((e) => e.from === 'gate');
     for (const [answer, corrects] of [['correct first\n\n- PRO-02: …', true], ['**correct first**\n\nTwo fixes', true], ['ready\n\nOnly small points', false], ['`ready`', false]]) {
       const wf = { id: 'mini', type: 'workflow', name: 'Mini', inputs: [], nodes: [{ id: 'start', type: 'start', title: 'Start' }, { id: 'gate', type: 'condition', title: 'Gate', instructions: 'Check' }, ...edges.map((e) => ({ id: e.to, type: 'end', title: e.to }))],
@@ -199,4 +199,42 @@ test('the validator applies the rules of solutions, changes, risks and initiativ
   ok({ initiatives: [ini(2, 1, 1)], waves: waves.slice(0, 1) }, counted);
   bad({ initiatives: [ini(2, 1, 1, [], { count: { new_parts: 0, systems: 1, roles: 1 } })], waves: waves.slice(0, 1) }, /1 new or unknown parts and 1 systems, not 0 and 1/, counted);
   bad({ initiatives: [ini(2, 1, 1, [], { count: { new_parts: 2, systems: 2, roles: 3 } })], waves: waves.slice(0, 1) }, /size is large[^]*SOL-01 is neither/, designs);
+});
+
+test('the validator applies the rules of plans, KPIs, tests, value and improvement', () => {
+  const ok = (data, others) => assert.deepEqual(checkDelivery(data, others), []);
+  const bad = (data, re, others) => assert.match(checkDelivery(data, others).join('\n'), re);
+
+  const s = (n, phase, x = {}) => ({ n, phase, role: 'Accountant', needs: n > 1 ? [n - 1] : [], touches: [], approval: null, done_when: '…', ...x });
+  const plan = (steps, conditions = []) => ({ plan: { steps, conditions, way_back: { how: '…', role: 'Head of finance' } } });
+  ok(plan([s(1, 'prepare'), s(2, 'pilot', { touches: ['people'], approval: 'Head of finance' }), s(3, 'decide')], [{ from: 'GAP-01', step: 1 }]));
+  bad(plan([s(1, 'prepare'), s(2, 'pilot', { touches: ['systems'] })], [{ from: 'GAP-01', step: 2 }]), /nobody approves it[^]*a step to decide[^]*before the pilot \(step 2\)/);
+  bad(plan([s(1, 'pilot', { needs: [2] }), s(2, 'prepare'), s(3, 'decide')]), /needs the step 2[^]*prepare cannot go after pilot/);
+
+  const k = (id, kind, x = {}) => ({ id, kind, parent: 'INI-01', better: 'lower', baseline: { value: 3 }, target: { value: null, status: 'none' }, basis: 'fact', ...x });
+  ok({ kpis: [k('KPI-01', 'result'), k('KPI-02', 'guardrail', { baseline: { value: null, how: '…' }, basis: 'hypothesis', target: { value: 1, status: 'proposed' } })] });
+  bad({ kpis: [k('KPI-01', 'result', { baseline: { value: null }, target: { value: 5, status: 'none' } })] }, /how to measure it[^]*target of null[^]*between two and five[^]*no guardrail/);
+
+  const t = (n, severity, result, x = {}) => ({ n, solution: 'SOL-01', severity, result, expected: 'None', evidence: result === 'not_tested' ? [] : ['EV-801'], ...x });
+  const a = (verdict) => ({ verdict, decides: 'Head of finance' });
+  ok({ tests: [t(1, 'blocking', 'pass'), t(2, 'minor', 'fail')], acceptance: a('accept_with_conditions') });
+  ok({ tests: [t(1, 'blocking', 'not_tested')], acceptance: null });
+  bad({ tests: [t(1, 'blocking', 'fail'), t(2, 'blocking', 'not_tested')], acceptance: a('not_enough_evidence') }, /verdict is reject/);
+  bad({ tests: [t(1, 'minor', 'pass', { evidence: [] })], acceptance: a('accept') }, /needs evidence[^]*severity or what was expected changed[^]*test 2: it was agreed/, [{ tests: [t(1, 'blocking', 'not_tested'), t(2, 'minor', 'not_tested')], acceptance: null }]);
+
+  const m = (x) => ({ id: 'MV-01', better: 'lower', before: 30, after: 12, comparable: 'yes', change: -18, change_percent: -60, result: 'improved', target: 10, target_met: 'no', ...x });
+  ok({ measured: [m({}), m({ before: { min: 2, max: 3 }, after: 1, change: null, change_percent: null, target: null, target_met: 'no_target' }), m({ before: { min: 4, max: 6 }, after: { min: 4, max: 5 }, change: null, change_percent: null, result: 'no_clear_change', target_met: 'yes' })] });
+  bad({ measured: [m({ change_percent: -18, result: 'worse', target_met: 'yes' })] }, /should be -60[^]*result is improved[^]*target_met is no/);
+  bad({ measured: [m({ comparable: 'no' })] }, /change should be null[^]*not_comparable/);
+
+  const none = { status: 'not_calculable', why_not: '…', benefit_year: null, cost_once: null, cost_year: null, net_first_year: null, roi_percent: null, payback_months: null, tco_3_years: null };
+  const v = (x) => ({ value: [{ initiative: 'INI-01', benefits: [{ what: 'overtime', kind: 'cash', amount_year: 3600 }], costs: [{ what: 'tool', when: 'once', amount: 1000 }, { what: 'licence', when: 'yearly', amount: 600 }], costs_complete: 'yes', totals: { status: 'calculated', benefit_year: 3600, cost_once: 1000, cost_year: 600, net_first_year: 2000, roi_percent: 125, payback_months: 4, tco_3_years: 2800 }, ...x }] });
+  ok(v({})); ok(v({ costs_complete: 'unknown', totals: none }));
+  ok(v({ benefits: [{ what: 'hours', kind: 'capacity', amount_year: null }], totals: none }));
+  bad(v({ costs_complete: 'unknown' }), /not_calculable/);
+  bad(v({ benefits: [{ what: 'hours', kind: 'capacity', amount_year: 3600 }], totals: none }), /only a cash benefit/);
+  bad(v({ totals: { ...v({}).value[0].totals, roi_percent: 225 } }), /roi_percent should be 125/);
+
+  const d = (decision) => ({ decisions: [{ initiative: 'INI-01', decision, decides: 'CFO', next_step: { what: '…', role: '…' } }], signals: [{ id: 'PRB-1001', kind: 'idea', goes_to: 'WF-04' }] });
+  ok(d('keep')); bad(d('extend'), /decision is stop/, [{ tests: [], acceptance: a('reject') }]);
 });

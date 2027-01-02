@@ -49,4 +49,4 @@ An order is a proposal: its `basis` is `hypothesis`.
 SOL-01 *Number every order*, SOL-02 *Match invoices by order number* → SOL-02 depends on SOL-01: wave 1 and wave 2. "We want results before summer" is a constraint: say what wave 1 can show by then, without promising it.
 
 ## Limitations
-It orders; it does not schedule. Real dates need the availability of the people, in the implementation plan (phase 4).
+It orders; it does not schedule. Real dates need the availability of the people, in the implementation plan (`implementation-planning`).

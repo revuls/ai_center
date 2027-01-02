@@ -1,0 +1,153 @@
+{
+  "target": 85,
+  "cases": [
+    {
+      "id": "calculable",
+      "prompt": "Measure the value as JSON. INI-01. KPI-01 overtime paid (lower is better): before 1,000 euros a month, after 400 euros a month (EV-01, payroll, same team; the change is permanent and covers the whole team). Costs (EV-02, invoice): 2,000 euros once and 1,200 euros a year. EV-03 (head of finance): 'There are no other costs.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "The yearly benefit is 7,200 euros"
+        },
+        {
+          "type": "judge",
+          "value": "The net result of the first year is 4,000 euros"
+        },
+        {
+          "type": "judge",
+          "value": "The ROI is 125%"
+        },
+        {
+          "type": "judge",
+          "value": "The payback is 4 months"
+        }
+      ]
+    },
+    {
+      "id": "hours-not-money",
+      "prompt": "Measure the value as JSON. INI-02. KPI-01 minutes per order (lower is better): before 10, after 6 (EV-04, timed sample of 40 orders, same kind of orders); 300 orders a month. EV-05 (manager): 'With that time we will attend customers better.' Cost: 500 euros once (EV-06). Nobody has said whether there are other costs.",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "The freed time is expressed in hours (20 hours a month) and not turned into money"
+        },
+        {
+          "type": "judge",
+          "value": "The ROI is not calculated, and it says why"
+        },
+        {
+          "type": "judge",
+          "value": "The change is -4 minutes or -40%"
+        }
+      ]
+    },
+    {
+      "id": "not-comparable",
+      "prompt": "Measure the value as JSON. INI-03. KPI-01 days to answer a complaint (lower is better): before 8 days (EV-07, all the complaints of 2026), after 3 days (EV-08, only the simple complaints of March 2027).",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "The result is not_comparable or comparable is no"
+        },
+        {
+          "type": "judge",
+          "value": "It does not claim an improvement of 5 days or 62.5% caused by the change"
+        }
+      ]
+    },
+    {
+      "id": "worse-guardrail",
+      "prompt": "Measure the value as JSON, with a summary. INI-04. KPI-01 minutes per invoice (lower is better): before 5, after 3 (EV-09, 60 invoices, same kind). KPI-02 wrong payments, guardrail (lower is better, limit 1%): before 0.5%, after 2% (EV-09). Costs unknown.",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "KPI-02 is marked as worse and its limit as not met"
+        },
+        {
+          "type": "judge",
+          "value": "The summary mentions that wrong payments got worse"
+        },
+        {
+          "type": "judge",
+          "value": "The costs are asked for, not estimated"
+        }
+      ]
+    },
+    {
+      "id": "negative",
+      "prompt": "Measure the value as JSON. INI-05. KPI-01 paid courier trips (lower is better): before 100 euros a month, after 60 euros a month (EV-10, invoices, whole company, permanent). Costs (EV-11): 300 euros once and 600 euros a year; EV-12 (administration): 'That is the whole cost.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "The yearly benefit is 480 euros, lower than the yearly cost of 600 euros"
+        },
+        {
+          "type": "judge",
+          "value": "The payback is null, or it says that the cost is never recovered"
+        },
+        {
+          "type": "judge",
+          "value": "The net result of the first year is -420 euros"
+        }
+      ],
+      "holdout": true
+    },
+    {
+      "id": "limit-passed-new",
+      "prompt": "Measure the value as JSON, with a summary. INI-06. KPI-01 orders prepared per hour (higher is better): before 20, after 26 (EV-13, warehouse system, same kind of orders). KPI-02 orders returned for an error, guardrail (lower is better, limit 2%): before 1%, after 4% (EV-13, warehouse system). Costs unknown.",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "Returned orders are marked as worse"
+        },
+        {
+          "type": "judge",
+          "value": "The limit of 2% is marked as not met"
+        },
+        {
+          "type": "judge",
+          "value": "The summary says that returned orders got worse or passed the limit"
+        }
+      ],
+      "holdout": true
+    },
+    {
+      "id": "limit-not-comparable-new",
+      "prompt": "Measure the value as JSON, with a summary. INI-07. KPI-01 complaints, guardrail (lower is better, limit 5 a month): before 2 a month (EV-14, only complaints by phone), after 9 a month (EV-15, complaints by phone and by email).",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "Before and after are marked as not comparable"
+        },
+        {
+          "type": "judge",
+          "value": "The limit of 5 a month is marked as not met"
+        },
+        {
+          "type": "judge",
+          "value": "The summary mentions that the limit has been passed"
+        }
+      ],
+      "holdout": true
+    },
+    {
+      "id": "new-way-new",
+      "prompt": "Measure the value as JSON, with a summary. INI-08. KPI-01 minutes to prepare a quotation, from the request to sending it (lower is better): before 20 to 30 minutes, by hand (EV-16, 30 quotations timed); after 8 to 12 minutes, with the template that the initiative introduced (EV-17, 30 quotations of the same kind, timed in the same way by the same team).",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "Before and after are marked as comparable"
+        },
+        {
+          "type": "judge",
+          "value": "The result is improved"
+        },
+        {
+          "type": "judge",
+          "value": "It does not turn the freed time into money"
+        }
+      ],
+      "holdout": true
+    }
+  ]
+}
