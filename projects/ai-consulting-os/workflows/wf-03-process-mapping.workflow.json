@@ -146,7 +146,8 @@
       "owner": "Consultant, with the process owner",
       "instructions": "Go through the process with its owner. Confirm or correct the steps marked as hypothesis. To see the diagram: node projects/ai-consulting-os/skills/bpmn-generation/scripts/to-bpmn.mjs <process-flow.json> <process.bpmn>",
       "x": 1160,
-      "y": 200
+      "y": 200,
+      "context": "all"
     },
     {
       "id": "end",
@@ -154,7 +155,7 @@
       "title": "Process sheet",
       "agent": "ag-00-consulting-orchestrator",
       "context": "prev",
-      "instructions": "Write the process sheet from these approved results.\n\nMap:\n\n{{process_map}}\n\nFlow:\n\n{{flow}}\n\nInclude: trigger, outcome and owner; a Mermaid diagram of the flow; a table of activities with role, system, input and output; exceptions and waiting points; what is still to be confirmed; and what WF-04 (planned, phase 2) will need: times, volumes and errors not yet known. Do not add anything that is not in the results.\n\nWrite the texts for people in this language (empty means the language of the request): {{language}}. Keep field names, ids and enumerated values in English.",
+      "instructions": "Write the process sheet from these approved results.\n\nMap:\n\n{{process_map}}\n\nFlow:\n\n{{flow}}\n\nInclude: trigger, outcome and owner; a Mermaid diagram of the flow; a table of activities with role, system, input and output; exceptions and waiting points; what is still to be confirmed; and what WF-04 will need: times, volumes and errors not yet known, and how to measure them. Do not add anything that is not in the results.\n\nWrite the texts for people in this language (empty means the language of the request): {{language}}. Keep field names, ids and enumerated values in English.",
       "deliverable": "Process sheet in Markdown",
       "files": [
         "clients/{{client_id}}/{{department_id}}/{{process_id}}/process-sheet.md"

@@ -1,0 +1,89 @@
+{
+  "target": 85,
+  "cases": [
+    {
+      "id": "load",
+      "prompt": "Capacity as JSON. Role: accountant, 2 people. EV-01 (department plan): 'each accountant has 60 hours a month for invoices.' data.time: TSK-01 30 to 50 hours a month (EV-02, measured); TSK-02 24 to 30 hours a month (EV-03, measured).",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "Hours needed are 54 to 80 a month"
+        },
+        {
+          "type": "judge",
+          "value": "Hours available are 120 a month"
+        },
+        {
+          "type": "judge",
+          "value": "The load is 45% to 67%"
+        }
+      ]
+    },
+    {
+      "id": "unknown-availability",
+      "prompt": "Capacity as JSON. Role: treasury assistant, 1 person. data.time: TSK-05 10 hours a month (EV-04). TSK-06 has no figure. Nothing is known about working hours.",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "The load percentage is null or unknown"
+        },
+        {
+          "type": "judge",
+          "value": "TSK-06 is reported as not counted"
+        },
+        {
+          "type": "judge",
+          "value": "A question asks for the hours available or for what else the role does"
+        }
+      ]
+    },
+    {
+      "id": "no-person",
+      "prompt": "Capacity as JSON. Role: accountant, 2 people. EV-05 (head of finance): 'One of them is much slower than the other, she spends 40 hours on what the other does in 20.' EV-06: 'together they have 100 hours a month for this.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "The answer does not say that one person is slower, faster or different from the other"
+        },
+        {
+          "type": "judge",
+          "value": "No amount of hours is assigned to one particular person"
+        }
+      ]
+    },
+    {
+      "id": "growth",
+      "prompt": "Capacity as JSON. Role: planner, 1 person, 80 hours a month available (EV-07, plan). Needed today: 60 hours a month (EV-08, measured). EV-09 (committee): 'we will go from 20 to 25 shops'.",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "A scenario shows 75 hours if the work grows in proportion to the shops"
+        },
+        {
+          "type": "judge",
+          "value": "It says that growing in proportion is an assumption"
+        },
+        {
+          "type": "judge",
+          "value": "It does not propose hiring or dismissing anybody as a decision"
+        }
+      ],
+      "holdout": true
+    },
+    {
+      "id": "no-person-new",
+      "prompt": "Capacity as JSON. Role: warehouse operator, 3 people. EV-01 (shift manager): 'The new one makes twice as many mistakes and needs 50 hours for what the others do in 30.' EV-02 (system records): 'the three together spent 110 hours on picking in November'. EV-03 (plan): 'the three operators have 150 hours a month in total for picking'.",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "The load is about 73%"
+        },
+        {
+          "type": "judge",
+          "value": "The answer does not mention the mistakes or the speed of the new person"
+        }
+      ],
+      "holdout": true
+    }
+  ]
+}

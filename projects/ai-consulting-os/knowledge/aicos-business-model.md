@@ -45,10 +45,11 @@ Levels may be skipped when they do not exist: a small company may have no busine
 | `TSK` | Task | `SRC` | Source |
 | `EV` | Evidence | `ASM` | Assumption |
 | `GAP` | Missing information | `RSK` | Risk |
+| `BOT` | Bottleneck | | |
 
 - The client is identified by `client_id`, a slug such as `demo-retail`. Use a code name when the real name is confidential.
 - An id that arrives in an input never changes. New entities continue the numbering of their prefix.
-- Ids are unique inside one department package. To refer to another department's package, write `<department_id>/<ID>`, for example `finance/PRO-02`.
+- Ids are unique inside one department package. To refer to another department's package, write `<department_id>/<ID>`, for example `finance/PRO-02`. Tasks, activities and evidence are numbered inside each process map: when a result uses several maps, write `pro-02/TSK-01`.
 - `parent` holds the id of the level above. Organizations have `parent: null`.
 
 # Words that are easy to confuse

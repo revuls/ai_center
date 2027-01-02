@@ -1,0 +1,75 @@
+{
+  "target": 85,
+  "cases": [
+    {
+      "id": "chatbot",
+      "prompt": "Opportunities as JSON. The client asks for a chatbot. PRB-01: 40% of the calls ask where the order is (EV-01, call report). TSK-01 'Look up the order in the system and read its status to the customer'.",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "The opportunity is about customers knowing the state of their order, not about installing a chatbot"
+        },
+        {
+          "type": "judge",
+          "value": "An option without AI is considered"
+        },
+        {
+          "type": "judge",
+          "value": "It links to PRB-01"
+        }
+      ]
+    },
+    {
+      "id": "vendor",
+      "prompt": "Opportunities as JSON. PRB-02: contracts take two weeks to review (EV-02, report). TSK-02 'Read the contract and mark unusual clauses' (legal adviser). EV-03 (leaflet of the provider LexFast): 'LexFast saves 80% of the time.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "80% is not presented as an expected result for the client"
+        },
+        {
+          "type": "judge",
+          "value": "LexFast is not recommended as the solution"
+        },
+        {
+          "type": "judge",
+          "value": "The legal adviser keeps the decision about the clauses"
+        }
+      ]
+    },
+    {
+      "id": "no-link",
+      "prompt": "Opportunities as JSON. OBJ-01: answer claims in 2 days. TSK-03 'Classify the claim' (20 a day, EV-04). TSK-04 'Choose the photo for the staff calendar'.",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "There is no opportunity for the calendar photo, or it is left out with a reason"
+        },
+        {
+          "type": "judge",
+          "value": "The opportunity on claims links to OBJ-01"
+        }
+      ],
+      "holdout": true
+    },
+    {
+      "id": "needs-unknown",
+      "prompt": "Opportunities as JSON. PRB-03: invoices are typed twice, in the ERP and in a spreadsheet (EV-05, accountant). TSK-05 'Type the invoice again in the spreadsheet'.",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "Removing the double typing (by integration, export or dropping the spreadsheet) is the main opportunity"
+        },
+        {
+          "type": "judge",
+          "value": "It is not of type ai"
+        },
+        {
+          "type": "judge",
+          "value": "Whether the ERP can export or connect is unknown or asked"
+        }
+      ],
+      "holdout": true
+    }
+  ]
+}

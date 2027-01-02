@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { checkEnvelope, checkFiles, checkFlow } from '../projects/ai-consulting-os/scripts/validate-contract.mjs';
+import { checkEnvelope, checkFigures, checkFiles, checkFlow } from '../projects/ai-consulting-os/scripts/validate-contract.mjs';
 import { toBpmn } from '../projects/ai-consulting-os/skills/bpmn-generation/scripts/to-bpmn.mjs';
 
 const DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '../projects/ai-consulting-os');
@@ -61,7 +61,7 @@ test('the catalog says what exists, and every skill has cases with a holdout one
   const available = [...catalog.matchAll(/^\| `([^`]+)` .*\| Available \|$/gm)].map((m) => m[1]).sort();
   assert.deepEqual(available, [...ids('agents', '.agent.md'), ...ids('workflows', '.workflow.json')].sort());
   const skills = ids('skills', '');
-  assert.deepEqual(catalog.match(/^\| 1 \| (.*) \| Available \|$/m)[1].split(', ').sort(), skills);
+  assert.deepEqual([...catalog.matchAll(/^\| \d \| (.*) \| Available \|$/gm)].flatMap((m) => m[1].split(', ')).sort(), skills);
   skills.forEach((s) => {
     const { cases } = JSON.parse(read(`skills/${s}/evals/evals.json`));
     assert.ok(cases.length >= 3 && cases.some((c) => c.holdout), s);
@@ -86,7 +86,7 @@ test('a parent may come from another file of the same client, never from another
 
 test('the engine understands both answers of the quality gate, and only "ready" skips the correction', async () => {
   const C = createRequire(import.meta.url)('../assets/js/core.js');
-  for (const id of ['wf-01-client-onboarding', 'wf-02-department-discovery', 'wf-03-process-mapping']) {
+  for (const id of ['wf-01-client-onboarding', 'wf-02-department-discovery', 'wf-03-process-mapping', 'wf-04-ai-opportunity-assessment']) {
     const edges = JSON.parse(read(`workflows/${id}.workflow.json`)).edges.filter((e) => e.from === 'gate');
     for (const [answer, corrects] of [['correct first\n\n- PRO-02: …', true], ['**correct first**\n\nTwo fixes', true], ['ready\n\nOnly small points', false], ['`ready`', false]]) {
       const wf = { id: 'mini', type: 'workflow', name: 'Mini', inputs: [], nodes: [{ id: 'start', type: 'start', title: 'Start' }, { id: 'gate', type: 'condition', title: 'Gate', instructions: 'Check' }, ...edges.map((e) => ({ id: e.to, type: 'end', title: e.to }))],
@@ -94,5 +94,76 @@ test('the engine understands both answers of the quality gate, and only "ready" 
       const run = await C.runWorkflow({ config: {}, items: [wf] }, wf, {}, { llm: async () => answer });
       assert.equal(run.steps.some((s) => s.nodeId === 'correct'), corrects, `${id}: ${answer}`);
     }
+  }
+});
+
+test('the validator repeats the calculations of time, capacity and priority', () => {
+  const r = (min, max) => ({ min, max });
+  const time = (hours) => [{ task: 'TSK-01', volume: { value: 300 }, minutes_per_case: r(4, 6), hours_per_period: hours, source_kind: 'measured' }];
+  assert.deepEqual(checkFigures({ time: time(r(20, 30)) }), []);
+  assert.match(checkFigures({ time: time(r(20, 45)) }).join(), /max hours should be 30, not 45/);
+  assert.deepEqual(checkFigures({ time: [{ task: 'TSK-02', volume: null, minutes_per_case: null, hours_per_period: null, source_kind: 'unknown' }] }), []);
+  const load = (l) => [{ role: 'Accountant', hours_needed: r(54, 80), hours_available: r(120, 120), load_percent: l }];
+  assert.deepEqual(checkFigures({ capacity: load(r(45, 67)) }), []);
+  assert.match(checkFigures({ capacity: load(r(45, 80)) }).join(), /max load should be 67%/);
+  const opp = (id, levels, score, decision, rank) => ({ id, type: 'automation', addresses: ['OBJ-01'], priority: { ...Object.fromEntries(['value', 'feasibility', 'confidence', 'risk'].map((k, i) => [k, { level: levels[i] }])), score, decision, rank } });
+  assert.deepEqual(checkFigures({ opportunities: [opp('OPP-01', [3, 3, 2, 2], 18, 'candidate', 1), opp('OPP-02', [2, 2, 2, 1], 8, 'candidate', 2), opp('OPP-03', [3, 2, 1, 1], 6, 'measure_first', 3), opp('OPP-04', [3, 3, 3, 3], 27, 'review_risk_first', 4)] }), []);
+  const bad = checkFigures({ opportunities: [opp('OPP-01', [3, 3, 3, 3], 27, 'candidate', 1), { ...opp('OPP-02', [2, 2, 2, 1], 9, 'candidate', 2), type: 'ai', addresses: [] }] }).join('\n');
+  [/OPP-01: with these levels the decision is review_risk_first/, /OPP-02: the score should be 8, not 9/, /OPP-02: it is not linked/, /OPP-02: type ai without/, /OPP-02 should be ranked before OPP-01/].forEach((x) => assert.match(bad, x));
+});
+
+test('the validator can check one step, with earlier results only as known ids', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aicos-step-'));
+  const env = (step, data, client_id = 'one') => JSON.stringify({ contract: 'aicos/1.0', client_id, workflow: 'wf', step, agent: 'a', status: 'complete', summary: 'x', data, sources: [], evidence: [], assumptions: [], missing: [], confidence: { level: 'low', reason: 'x' }, recommendations: [], risks: [], next_actions: [], review: { required: true }, limitations: [] });
+  ['files', 'inputs'].forEach((d) => fs.mkdirSync(path.join(dir, d)));
+  const put = (f, t) => fs.writeFileSync(path.join(dir, f), t);
+  put('inputs/map.json', env('map', { tasks: [{ id: 'TSK-01', basis: 'wrong' }] }));
+  put('files/good.json', env('good', { opportunities: [{ id: 'OPP-01', parent: 'TSK-01', addresses: ['OBJ-01'] }] }));
+  put('files/bad.json', env('bad', { time: [{ task: 'TSK-01', source_kind: 'unknown', basis: null }] }));
+  const files = [path.join(dir, 'files')]; const known = [path.join(dir, 'inputs')];
+  const problems = (o) => checkFiles(files, o).flatMap((r) => r.problems).join('\n');
+  assert.equal(problems({ known, step: 'good' }), '');
+  assert.match(problems({ step: 'good' }), /parent TSK-01/);
+  assert.match(problems({ known, step: 'bad' }), /time of TSK-01: basis/);
+  assert.match(problems({ known, step: 'none' }), /No envelope/);
+  put('inputs/other.json', env('map', {}, 'two'));
+  assert.match(problems({ known, step: 'good' }), /Several clients mixed/);
+  put('inputs/other.json', '{"cut": '); put('files/broken.json', '{');
+  assert.match(problems({ known, step: 'good' }), /^Invalid JSON[^\n]*$/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+/* The engine with the real commands of WF-04 and a scripted AI */
+test('WF-04 repairs a wrong file once, and a file still wrong reaches the review instead of looping', async () => {
+  const C = createRequire(import.meta.url)('../assets/js/core.js');
+  const wf = JSON.parse(read('workflows/wf-04-ai-opportunity-assessment.workflow.json')); wf.id = 'wf-04-ai-opportunity-assessment'; wf.type = 'workflow';
+  const nodes = wf.nodes.map((n) => ({ ...n, agent: undefined, skills: undefined }));
+  const go = async (repairs) => {
+    const llm = async (composed, { node }) => {
+      if (node.id === 'gate') return 'ready';
+      if (node.id === 'end') return 'brief';
+      const good = node.id !== 'productivity' && (node.id !== 'fix_productivity' || repairs);
+      const step = { productivity: 'productivity', fix_productivity: 'productivity', discover: 'discover' }[node.id] || 'prioritize';
+      if (node.id === 'fix_productivity') assert.match(composed.user, /source_kind must be/);
+      const e = { contract: 'aicos/1.0', client_id: 'one', workflow: wf.id, step, agent: 'a', status: 'complete', summary: 'x', data: step === 'productivity' ? { time: [{ task: 'TSK-01', source_kind: good ? 'unknown' : null, basis: 'hypothesis', evidence: [] }] } : {}, sources: [], evidence: [], assumptions: [], missing: [], confidence: { level: 'low', reason: 'x' }, recommendations: [], risks: [], next_actions: [], review: { required: true }, limitations: [] };
+      return '````json file=' + node.files[0].replace('{{client_id}}', 'one').replace('{{department_id}}', 'dep') + '\n' + JSON.stringify(e) + '\n````';
+    };
+    const exec = async ({ command, run }) => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aicos-wf4-'));
+      C.runFiles(run).forEach((f) => { const t = path.join(dir, 'files', f.path); fs.mkdirSync(path.dirname(t), { recursive: true }); fs.writeFileSync(t, f.content); });
+      const step = (command.match(/--step (\w+)/) || [])[1];
+      const bad = checkFiles([path.join(dir, 'files')], { step }).flatMap((r) => r.problems);
+      fs.rmSync(dir, { recursive: true, force: true });
+      return { code: bad.length ? 1 : 0, output: bad.join('\n') };
+    };
+    return C.runWorkflow({ config: {}, items: [] }, { ...wf, nodes }, { client_id: 'one', department_id: 'dep' }, { llm, exec, human: async () => ({ approved: true, notes: '' }) });
+  };
+  for (const [repairs, last] of [[true, 'pass'], [false, 'fail']]) {
+    const run = await go(repairs); const ids = run.steps.map((s) => s.nodeId);
+    assert.equal(run.status, 'completed', run.error);
+    assert.equal(ids.filter((i) => i === 'fix_productivity').length, 1);
+    assert.equal(ids.includes('fix_opportunities'), false);
+    assert.equal(run.steps.find((s) => s.nodeId === 'check_all').decision, last);
+    assert.equal(ids.filter((i) => i === 'approval').length, 1);
   }
 });
