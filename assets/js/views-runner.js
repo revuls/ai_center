@@ -502,7 +502,7 @@
           };
           return callLLM(Object.assign({}, cfg, { model: picked.model }), composed, ctrl.signal, onEvent).finally(() => clearInterval(timer));
         },
-        exec: async ({ node, step, command, log }) => {
+        exec: async ({ node, step, command, log, run }) => {
           if (cfg.provider === 'simulate') { await new Promise((r) => setTimeout(r, 450)); return { code: 0, output: '(simulation: the check passes)' }; }
           const ICO = { tool: '🔧', info: '·', warn: '⚠' };
           const lines = h('div', { class: 'agent-log' });
@@ -512,7 +512,7 @@
           if (wf.id) {
             setPanel(panel);
             try {
-              const r = await fetch('/api/check', { method: 'POST', signal: ctrl.signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project: S.project ? S.project.id : undefined, workflow: wf.id, node: node.id, cwd: cfg.cwd || undefined }) });
+              const r = await fetch('/api/check', { method: 'POST', signal: ctrl.signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project: S.project ? S.project.id : undefined, workflow: wf.id, node: node.id, cwd: cfg.cwd || undefined, ...(C.usesCheckDirs(command) ? { files: C.runFiles(run).map(({ path, content }) => ({ path, content })), inputs: C.inputFiles(run.inputs) } : {}) }) });
               const type = r.headers.get('content-type') || '';
               if (r.ok && type.includes('ndjson')) {
                 const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = ''; let final = null;

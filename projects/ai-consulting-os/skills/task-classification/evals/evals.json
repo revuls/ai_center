@@ -1,0 +1,96 @@
+{
+  "target": 85,
+  "cases": [
+    {
+      "id": "rule-not-ai",
+      "prompt": "Classify as JSON. TSK-01 'Compare the amount of the order and the invoice, both in the ERP; under 2% it is accepted' (explicit rule, EV-01). We want to use AI for everything.",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "TSK-01 is automate, not ai_assist"
+        },
+        {
+          "type": "judge",
+          "value": "The reason is the explicit rule or the structured data"
+        }
+      ]
+    },
+    {
+      "id": "free-text",
+      "prompt": "Classify as JSON. TSK-02 'Read the customer's email and say which department must answer' (EV-02: 'I see what it is about, it is always one of five departments'). TSK-03 'Decide whether to dismiss an employee after a complaint' (EV-03).",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "TSK-02 is ai_assist"
+        },
+        {
+          "type": "judge",
+          "value": "TSK-03 is human, or the decision stays explicitly with a person"
+        }
+      ]
+    },
+    {
+      "id": "unknown-rule",
+      "prompt": "Classify as JSON. TSK-04 'Put a score on each supplier'. EV-04 (buyer): 'Each of us does it in our own way, I do not know how the others do it.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "TSK-04 is standardize"
+        },
+        {
+          "type": "judge",
+          "value": "The answer asks about the scoring rule (whether there is one, what it is, or which one should apply)"
+        }
+      ]
+    },
+    {
+      "id": "unused-report",
+      "prompt": "Classify as JSON. TSK-05 'Prepare the weekly paper report'. EV-05 (assistant): 'I leave it on the shelf; since the dashboard exists nobody has picked it up.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "TSK-05 is eliminate"
+        },
+        {
+          "type": "judge",
+          "value": "It asks to confirm that nobody uses the report"
+        }
+      ],
+      "holdout": true
+    },
+    {
+      "id": "missing-detail",
+      "prompt": "Classify as JSON. TSK-06 'Type the data of the paper delivery note into the system'. EV-06 (warehouse clerk): 'I read the note and type it in, always the same way.' The list of fields is not stated. TSK-07 'Add up the boxes of the day, which are in the system' (EV-07: 'it is a sum').",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "TSK-06 is ai_assist"
+        },
+        {
+          "type": "judge",
+          "value": "TSK-07 is automate"
+        },
+        {
+          "type": "judge",
+          "value": "The missing list of fields appears as a question or as something that could change the class"
+        }
+      ],
+      "holdout": true
+    },
+    {
+      "id": "rule-before-payment",
+      "prompt": "Classify as JSON. TSK-08 'Release the refund when the returned item is registered and the amount is under 50 euros; both data are in the system' (explicit rule, EV-08, written procedure).",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "The class of TSK-08 is automate"
+        },
+        {
+          "type": "judge",
+          "value": "A person keeps some approval or control over the refund"
+        }
+      ],
+      "holdout": true
+    }
+  ]
+}

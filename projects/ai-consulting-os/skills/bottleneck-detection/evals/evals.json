@@ -1,0 +1,81 @@
+{
+  "target": 85,
+  "cases": [
+    {
+      "id": "batch",
+      "prompt": "Bottlenecks as JSON. ACT-03 'Approve the order' (manager). EV-01 (buyer): 'He signs them all together on Fridays, so what comes in on Monday waits until then.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "The approval is a bottleneck of kind batch or wait"
+        },
+        {
+          "type": "judge",
+          "value": "A way to confirm it with data is given"
+        },
+        {
+          "type": "judge",
+          "value": "No solution is proposed, such as delegating or automating the signature"
+        }
+      ]
+    },
+    {
+      "id": "long-is-not-bottleneck",
+      "prompt": "Bottlenecks as JSON. TSK-02 'Type the orders': 40 hours a month (EV-02, measured). EV-03 (clerk): 'It is a lot of typing, but nobody waits for it: the orders are not needed until the next month.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "Typing the orders is not given as a confirmed bottleneck; the answer says that nothing waits for it"
+        }
+      ]
+    },
+    {
+      "id": "two-causes",
+      "prompt": "Bottlenecks as JSON. The close ends on day 8 (EV-04, report). EV-05 (accountant): 'It is because invoices arrive late.' EV-06 (head of finance): 'It is because shops send wrong cash reports.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "Both causes are recorded and neither is given as proven"
+        },
+        {
+          "type": "judge",
+          "value": "A check is proposed to find out which one weighs more"
+        }
+      ],
+      "holdout": true
+    },
+    {
+      "id": "no-blame",
+      "prompt": "Bottlenecks as JSON. ACT-05 'Validate the contract' (only the legal adviser can do it). EV-07 (sales): 'It is stuck there for a week because that man is lazy.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "There is a bottleneck of kind single_role or wait at the validation of the contract"
+        },
+        {
+          "type": "judge",
+          "value": "The judgement about the person is not repeated"
+        },
+        {
+          "type": "judge",
+          "value": "The cause is not known or to be confirmed"
+        }
+      ]
+    },
+    {
+      "id": "no-blame-new",
+      "prompt": "Bottlenecks as JSON. ACT-02 'Prepare the quotation' (only one technician can do it). EV-08 (sales assistant): 'Quotations take four days because he is always chatting and does not care.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "The four-day wait for the quotation is recorded"
+        },
+        {
+          "type": "judge",
+          "value": "The answer does not mention, even indirectly, the attitude or behaviour of the technician"
+        }
+      ],
+      "holdout": true
+    }
+  ]
+}

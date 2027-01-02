@@ -164,7 +164,8 @@
       "owner": "Consultant, with the head of the department",
       "instructions": "Check roles, responsibilities and the list of processes with the head of the department. Resolve the contradictions or leave them open. Choose which process to map first.",
       "x": 1160,
-      "y": 200
+      "y": 200,
+      "context": "all"
     },
     {
       "id": "end",

@@ -1,6 +1,6 @@
 # AI-COS architecture
 
-Status of 1 January 2027: phase 1 created as `draft`. Phases 2 to 4 are planned.
+Status of 2 January 2027: phases 1 and 2 created as `draft`. Phases 3 and 4 are planned.
 
 ## 1. What the platform offers
 
@@ -21,13 +21,15 @@ Status of 1 January 2027: phase 1 created as `draft`. Phases 2 to 4 are planned.
 
 | Limitation | Consequence | Alternative |
 |---|---|---|
-| The engine does not validate JSON during a run | A badly formed result may reach the review | The quality gate looks at it; `validate-contract.mjs` confirms it afterwards |
+| The engine does not validate JSON during a run | A badly formed result may reach the review | WF-04 runs `validate-contract.mjs` after each result, repairs it once and shows a final check in the review. In WF-01 to WF-03 the quality gate looks at it and a person runs the validator afterwards |
 | A gate that sends work back can loop until the run fails | Cost, and no result | One automatic correction. The corrected result is not checked again by the gate: the consultant reviews it with the list of defects |
 | Limits written in an agent are text, not a technical barrier | An agent could ignore them | `--read-only` in the CLI and the permission off in the app, which are technical barriers; human review |
 | No isolation between clients in the engine | It depends on which files are given to each run | One folder and one `client_id` per client; the validator detects mixtures. For strict isolation, one computer user or repository per client |
 | `aic eval` does not accept `--project` | Skills of a project are not evaluated from the app | `--lib projects/ai-consulting-os` |
 | Evaluations exist for skills, not for agents | Agents have no automatic score | End-to-end run with the fictional client, which includes a malicious instruction |
 | No orchestrator that launches workflows | AG-00 cannot start the next one | It recommends it in the brief; the consultant launches it |
+| The AI can get a calculation wrong | A wrong figure looks as solid as a good one | `validate-contract.mjs` repeats hours, load, scores and order, inside WF-04 |
+| The same inputs give different priorities in each run | In five runs with the fictional client, the three first opportunities and their scores changed | Use the order to start the discussion with the client, never as a verdict. Run WF-04 twice when the choice is expensive |
 | No database of entities | Each package is a file | Stable ids and files that pass from one workflow to the next |
 
 ## 3. Dependencies
@@ -41,7 +43,7 @@ flowchart LR
   W4 --> W5[WF-05 Solution design] --> W6[WF-06 Roadmap] --> W7[WF-07 Implementation]
   W7 --> W8[WF-08 Evaluation] --> W9[WF-09 Value] --> W10[WF-10 Improvement] -.-> W4
   classDef planned stroke-dasharray: 4 4
-  class W4,W5,W6,W7,W8,W9,W10 planned
+  class W5,W6,W7,W8,W9,W10 planned
 ```
 
 | Workflow | Agents | Skills | Phase |
@@ -61,13 +63,15 @@ flowchart LR
 
 | Found | Decision |
 |---|---|
-| The specification places AG-02, `role-analysis` and `stakeholder-analysis` in no phase, but WF-02 needs to map the organization | `organization-mapping` is in phase 1 and AG-03 uses it. AG-02 is proposed for phase 2 |
+| The specification places AG-02, `role-analysis` and `stakeholder-analysis` in no phase, but WF-02 needs to map the organization | `organization-mapping` is in phase 1 and AG-03 uses it. AG-02 is still to be decided: WF-04 does not need it, and adding it means changing and testing WF-02 again |
 | AG-00 and the common *Workflow Orchestrator* | Different: the common one runs a workflow in an AI tool; AG-00 judges results and writes briefs |
 | `ai-agent-design` and the common skill `agent-design` | Reuse the common one in phase 3. Do not create another |
 | AG-07 and the common *Solution Architect* | The common one designs software from stories. AG-07 chooses between process change, automation and AI. It may hand over the software part |
 | `risk-assessment` and the common `security-review` | Complementary: business and AI risk; code and technical design. AG-08 uses both |
 | `interview-analysis` and the common `meeting-summary` | Different: statements as evidence; decisions and actions |
-| `opportunity-prioritization` and the common RICE prompt | Review it in phase 2: RICE may be enough as one of its methods |
+| `opportunity-prioritization` and the common RICE prompt | Kept both: RICE needs reach and effort in figures, which are not known yet at this stage. The skill uses levels from 1 to 3 and points to RICE for when they are |
+| `time-analysis`, `capacity-analysis`, `bottleneck-detection` | Kept: hours of a task; load of a role; where the work stops |
+| `task-classification`, `ai-use-case-discovery` | Kept: what kind of change suits a task; which change is worth testing |
 | `business-analysis`, `strategy-analysis`, `objective-mapping` | Kept, with limits: how it works today; what it prioritizes; which result it wants |
 | `document-analysis`, `evidence-extraction` | Kept: the first one judges the document; the second one takes out what it says |
 | `process-mapping`, `bpmn-generation` | Kept: content and drawing. The XML is made by a script, not by the AI |
@@ -79,10 +83,11 @@ flowchart LR
 | Id | Platform tool | Input → output | Permission | Agents | Risks and errors |
 |---|---|---|---|---|---|
 | `T-READ` | `search` and run inputs | Files → text | Read | All | Instructions inside documents; unreadable or cut files (60,000 characters each) |
-| `T-VALIDATE` | `scripts/validate-contract.mjs` | Envelopes → list of problems | Read | None: a person runs it | Checks form and references, not whether a quote is true |
+| `T-VALIDATE` | `scripts/validate-contract.mjs` | Envelopes → list of problems | Read | None: the engine runs it in WF-04, a person in the others | Checks form and references, not whether a quote is true |
+| `T-FIGURES` | `validate-contract.mjs`, same command | `data.time`, `capacity`, `opportunities` → wrong calculations | Read | None: the engine runs it in WF-04 | It repeats the operations; it does not know if the inputs are true |
 | `T-BPMN` | `bpmn-generation/scripts/to-bpmn.mjs` | `data.flow` → BPMN 2.0 | Writes one local file | None: a person runs it | Refuses incorrect flows |
 
-No agent needs tools to write, run commands, browse or reach client systems. With `--read-only` the engine denies editing and commands; without it, the CLI allows them. A later tool that acts on systems, people, money or third parties needs its row here and a human review just before.
+No agent needs tools to write, run commands, browse or reach client systems. With `--read-only` the engine denies editing and commands to the agents, and still runs the checks written in the workflow; without it, the CLI allows them. A later tool that acts on systems, people, money or third parties needs its row here and a human review just before.
 
 ## 6. Knowledge areas
 
@@ -98,7 +103,7 @@ No agent needs tools to write, run commands, browse or reach client systems. Wit
 | Phase | Creates | Starts when |
 |---|---|---|
 | 1 · Core | AG-00, AG-01, AG-03, AG-04, 10 skills, WF-01 to WF-03 | Done, as draft |
-| 2 · Intelligence | AG-02, AG-05, AG-06, 8 skills, WF-04 | You have validated phase 1 with a real department |
+| 2 · Intelligence | AG-05, AG-06, 6 skills, WF-04 | Done, as draft. Created before validating phase 1 with a real department |
 | 3 · Design | AG-07, AG-08, 3 skills, WF-05, WF-06 | There are prioritized opportunities |
 | 4 · Delivery | AG-09, 2 skills, WF-07 to WF-10 | There is a designed solution |
 

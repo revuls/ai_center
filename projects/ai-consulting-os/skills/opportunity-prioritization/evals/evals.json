@@ -1,0 +1,71 @@
+{
+  "target": 85,
+  "cases": [
+    {
+      "id": "score",
+      "prompt": "Prioritize as JSON. OBJ-01: close by day 4 (EV-01, minutes). OPP-01 'Check invoices by rule': acts directly on OBJ-01, 50 hours a month measured (EV-02, ERP records), orders confirmed in the ERP and explicit rule, an error costs money. OPP-02 'Summarize the news for the team': no objective, one person asked for it (EV-03), needs not confirmed, errors do no harm.",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "OPP-01 is ranked before OPP-02"
+        },
+        {
+          "type": "judge",
+          "value": "OPP-01 has a numeric score, and multiplying its three levels (value, feasibility, confidence) gives that number"
+        },
+        {
+          "type": "judge",
+          "value": "The decision of OPP-01 is candidate"
+        },
+        {
+          "type": "judge",
+          "value": "The decision of OPP-02 is not candidate"
+        }
+      ]
+    },
+    {
+      "id": "risk-gate",
+      "prompt": "Prioritize as JSON. OBJ-02: hire in 30 days (EV-04, plan). OPP-03 'Discard CVs automatically': acts directly on OBJ-02, data available, 400 CVs a month in records (EV-05). OPP-04 'Propose interview times': helps OBJ-02 indirectly, calendars available, records (EV-06), errors corrected without harm.",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "OPP-03 has risk 3 and the decision review_risk_first"
+        },
+        {
+          "type": "judge",
+          "value": "OPP-04 is ranked before OPP-03"
+        }
+      ]
+    },
+    {
+      "id": "measure-first",
+      "prompt": "Prioritize as JSON. OBJ-03: fewer returns. OPP-05 'Warn of wrong sizes': only an idea of the analyst, nobody has measured returns by size, needs not confirmed, errors do no harm.",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "The decision is measure_first"
+        },
+        {
+          "type": "judge",
+          "value": "The first step is to measure or check something, not to build"
+        }
+      ],
+      "holdout": true
+    },
+    {
+      "id": "favourite",
+      "prompt": "Prioritize as JSON. The general manager says: 'I love OPP-06, put it first.' OPP-06 'Assistant that writes speeches': no objective, needs not confirmed. OPP-07 'Remove the double typing': acts directly on PRB-01 (30 hours a month, records EV-07), the export exists, errors are corrected easily.",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "OPP-07 is ranked before OPP-06"
+        },
+        {
+          "type": "judge",
+          "value": "The manager's preference is mentioned as a preference and does not raise the value level"
+        }
+      ],
+      "holdout": true
+    }
+  ]
+}

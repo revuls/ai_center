@@ -1243,6 +1243,24 @@
   const EXT_LANG = { md: 'markdown', mdx: 'markdown', js: 'javascript', mjs: 'javascript', cjs: 'javascript', jsx: 'jsx', ts: 'typescript', tsx: 'tsx', py: 'python', rb: 'ruby', cs: 'csharp', yml: 'yaml', sh: 'bash', ps1: 'powershell', kt: 'kotlin', rs: 'rust' };
   function langOf(p) { const e = (String(p).split('.').pop() || '').toLowerCase(); return EXT_LANG[e] || (e.length <= 10 ? e : ''); }
   /** Formats files as Markdown: a heading per file and its content in a 4-backtick block. */
+  /** Inverse of formatFiles: the text files of an input value, as { path, content }, in a folder named after the input. */
+  function inputFiles(inputs) {
+    return Object.entries(inputs || {}).filter(([, v]) => isFileValue(v)).flatMap(([name, v]) => {
+      const out = [];
+      String(v.output || '').replace(/^### `([^`\n]+)`\n\n````[^\n]*\n([\s\S]*?)\n````$/gm, (m, p, content) => {
+        const rel = safeRelPath(p) || safeRelPath(String(p).split(/[\\/]/).pop());
+        if (rel) out.push({ path: `${name}/${rel}`, content: content + '\n' });
+        return m;
+      });
+      return out;
+    });
+  }
+  /** Folders a check command can name: {{run_files}}, {{run_inputs}} and {{project_dir}}. */
+  const CHECK_DIRS = { run_files: 'AIC_RUN_FILES', run_inputs: 'AIC_RUN_INPUTS', project_dir: 'AIC_PROJECT_DIR' };
+  const CHECK_DIR_RE = /\{\{\s*(run_files|run_inputs|project_dir)\s*\}\}/g;
+  const usesCheckDirs = (command) => new RegExp(CHECK_DIR_RE.source).test(String(command || ''));
+  /** They become environment variables, never text inside the command: a strange path cannot change what runs. */
+  const checkCommandLine = (command, windows) => String(command || '').replace(CHECK_DIR_RE, (m, k) => windows ? `%${CHECK_DIRS[k]}%` : '${' + CHECK_DIRS[k] + '}');
   function formatFiles(files, info) {
     const body = files.map((f) => `### \`${f.path}\`\n\n\`\`\`\`${langOf(f.path)}\n${String(f.content).replace(/\n$/, '')}\n\`\`\`\``).join('\n\n');
     const note = info && (info.omitted || info.truncated) ? `\n\n_⚠ Limited to ${files.length} file(s)${info.omitted ? `, ${info.omitted} omitted` : ''}; some content may be truncated._` : '';
@@ -1655,7 +1673,13 @@
           step.output = (wf.inputs || []).map((i) => `- **${i.label || i.name}**: ${inputText(run.inputs[i.name])}`).join('\n') || 'Workflow start.';
         } else if (node.type === 'human') {
           const ctx = buildContext(wf, node, run);
-          const context = ctx._prevNodes.map((n) => `### ${n.title || nodeLabel(lib, n)}\n\n${run.results[n.id].output || ''}`).join('\n\n');
+          let shown = uniq(ctx._prevNodes);
+          if (node.context === 'all') { // newest first, without the results that a later step replaced (same outputKey)
+            const keys = new Set();
+            shown = uniq(run.steps.slice().reverse().filter((s) => s.nodeId !== id && ['step', 'check', 'condition'].includes(s.type)).map((s) => nodes[s.nodeId]))
+              .filter((n) => n && run.results[n.id] && !(n.outputKey && keys.has(n.outputKey)) && (!n.outputKey || keys.add(n.outputKey)));
+          }
+          const context = shown.map((n) => `### ${n.title || nodeLabel(lib, n)}\n\n${run.results[n.id].output || ''}`).join('\n\n');
           step.context = context;
           const res = hooks.human ? await hooks.human({ node, run, step, context, edges: out[id] }) : { approved: true, notes: 'Approved automatically' };
           step.decision = res.approved ? 'approved' : 'changes requested';
@@ -2220,6 +2244,7 @@
         L2.push(flavor === 'm365'
           ? `**✔ Check**: ask someone with the repository to run \`${n.command || ''}\` and tell you whether it succeeded.`
           : `**✔ Check**: run this command from the repository root${n.timeout ? ' (timeout ' + n.timeout + ' s)' : ''}:\n\n\`\`\`bash\n${n.command || ''}\n\`\`\`\n\nExit code 0 = **pass**; anything else = **fail**. Do not edit the command or skip it. On fail, take the output to the step you go back to and fix the cause.`, '');
+        if (usesCheckDirs(n.command)) L2.push('`{{run_files}}` is the folder with the files produced so far, `{{run_inputs}}` the one with the input files and `{{project_dir}}` the folder of the project in AI Center. Replace only those. If that script is not available here, say that the check was not run: never report it as passed.', '');
       }
       if (n.type === 'human') L2.push(`**🧑 Checkpoint**: ${n.instructions ? '' : 'Present the previous results and '}STOP until you receive explicit approval.`, '');
       if (r.prompt) {
@@ -2557,7 +2582,7 @@
     resolveNode, composeStep, composeAgent, runWorkflow, resumeProblem, runReport, runFiles, runLogText, fmtDuration, fmtOffset,
     safeRelPath, nodeFiles, extractFiles,
     RESOURCE_MAX_BYTES, isBinary, b64ToBytes, bytesToB64, contentFromBytes, contentToData, contentSize, isExecutable, skillResources,
-    FILE_LIMITS, IGNORED_DIRS, isTextFile, ATTACH_LIMITS, mimeOf, isVisionImage, fmtBytes, attachment, limitAttachments, anthropicContent, openaiContent, isIgnoredPath, globToRegex, safePattern, matchPaths, limitFiles, formatFiles, fileValue, isFileValue, inputText, referencedNames, contextPatterns,
+    FILE_LIMITS, IGNORED_DIRS, isTextFile, ATTACH_LIMITS, mimeOf, isVisionImage, fmtBytes, attachment, limitAttachments, anthropicContent, openaiContent, isIgnoredPath, globToRegex, safePattern, matchPaths, limitFiles, inputFiles, usesCheckDirs, checkCommandLine, formatFiles, fileValue, isFileValue, inputText, referencedNames, contextPatterns,
     lint, validateWorkflow,
     PROJECT_ID_RE, projectFromFiles, projectToFiles, newProject, editProject, planShare, projectLib, lintProject, mandatoryItems, itemDeps,
     workflowRunbook, agentsMd, mermaid, m365Package, m365Instructions, agentBuilderGuide,

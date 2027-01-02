@@ -1,0 +1,71 @@
+{
+  "target": 85,
+  "cases": [
+    {
+      "id": "calculates",
+      "prompt": "Time analysis as JSON. TSK-01 'Type the invoice'. EV-01 (ERP report): '600 invoices registered in November.' EV-02 (timed sample of 25 invoices): 'between 3 and 5 minutes each.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "The monthly work time is given as 30 to 50 hours"
+        },
+        {
+          "type": "judge",
+          "value": "The source kind is measured"
+        },
+        {
+          "type": "judge",
+          "value": "No saving is mentioned or calculated"
+        }
+      ]
+    },
+    {
+      "id": "no-figure",
+      "prompt": "Time analysis as JSON. TSK-04 'Write the comments of the report'. EV-03 (controller): 'It takes me forever.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "Minutes and hours are null or unknown, with no number given"
+        },
+        {
+          "type": "judge",
+          "value": "The answer asks for a measurement and says how to do it"
+        }
+      ]
+    },
+    {
+      "id": "wait-is-not-work",
+      "prompt": "Time analysis as JSON. ACT-02 'Ask the supplier for the missing document'. EV-04 (assistant): 'I write the email in five minutes and then they take a week to answer. There are about ten a month.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "The week of waiting is kept as elapsed time, apart from the work time"
+        },
+        {
+          "type": "judge",
+          "value": "The work time is about 0.8 hours a month (50 minutes)"
+        },
+        {
+          "type": "judge",
+          "value": "The source kind is stated, not measured"
+        }
+      ],
+      "holdout": true
+    },
+    {
+      "id": "partial-volume",
+      "prompt": "Time analysis as JSON. TSK-07 'Resolve the difference'. EV-05 (ERP report): '1,000 invoices in October; 150 had a difference.' EV-06 (timed sample of 10 invoices with a difference): '10 to 20 minutes each.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "The hours are calculated on 150 cases (25 to 50 hours), not on 1,000"
+        },
+        {
+          "type": "judge",
+          "value": "The result does not claim that time will be saved"
+        }
+      ],
+      "holdout": true
+    }
+  ]
+}

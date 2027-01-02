@@ -36,7 +36,7 @@ Every entry carries `basis` and `evidence` (ids). `basis` is `fact` (a document 
 ## Checks
 - Every `parent` is a known activity.
 - Together, the tasks produce the output of their activity, without gaps.
-- No comment about AI or automation, not even to say that it was left out: that is `task-classification` (phase 2).
+- No comment about AI or automation, not even to say that it was left out: that is `task-classification`.
 
 ## Example
 Activity "Approve the refund" → *Find the order* (search), *Check that it is within 30 days* (check, explicit), *Decide whether the damage is the customer's* (decide, judgement), *Tell the customer* (communicate).
