@@ -308,10 +308,21 @@ function agentInvocation(kind, { system, prompt, model, allowAll, extra, hooks, 
  * Runs a Check node command in cwd (bash; cmd on Windows). Resolves { code, output, timedOut };
  * output = stdout + stderr, last 20 000 characters. onLine(text) receives each line as it comes.
  */
-function runCheckCommand(command, { cwd, timeout, onLine }) {
+function runCheckCommand(command, { cwd, timeout, onLine, files, inputs, projectDir }) {
+  const env = { ...process.env }; let tmp = null;
+  if (C.usesCheckDirs(command)) {
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aic-check-'));
+    [['files', files], ['inputs', inputs]].forEach(([dir, list]) => {
+      fs.mkdirSync(path.join(tmp, dir));
+      (Array.isArray(list) ? list : []).forEach((f) => { const rel = C.safeRelPath(f && f.path); if (rel) writeOut(path.join(tmp, dir), rel, String(f.content == null ? '' : f.content)); });
+    });
+    Object.assign(env, { AIC_RUN_FILES: path.join(tmp, 'files'), AIC_RUN_INPUTS: path.join(tmp, 'inputs'), AIC_PROJECT_DIR: projectDir || LIB_DIR });
+    command = C.checkCommandLine(command, process.platform === 'win32');
+  }
+  const clean = () => { if (tmp) fs.rmSync(tmp, { recursive: true, force: true }); };
   let p;
   const promise = new Promise((resolve, reject) => {
-    p = spawn(command, { cwd, env: process.env, shell: process.platform === 'win32' ? true : '/bin/bash', stdio: ['ignore', 'pipe', 'pipe'] });
+    p = spawn(command, { cwd, env, shell: process.platform === 'win32' ? true : '/bin/bash', stdio: ['ignore', 'pipe', 'pipe'] });
     let output = ''; let timedOut = false;
     const timer = setTimeout(() => { timedOut = true; p.kill('SIGTERM'); setTimeout(() => { if (p.exitCode === null) p.kill('SIGKILL'); }, 3000); }, (timeout || C.CHECK_TIMEOUT) * 1000);
     const take = (stream) => { let buf = ''; stream.on('data', (d) => {
@@ -322,8 +333,10 @@ function runCheckCommand(command, { cwd, timeout, onLine }) {
     p.on('error', (e) => { clearTimeout(timer); reject(e); });
     p.on('close', (code) => { clearTimeout(timer); resolve({ code: timedOut ? 124 : (code === null ? 1 : code), output: output.slice(-20000), timedOut }); });
   });
-  return { promise, kill: () => { if (p && p.exitCode === null) p.kill('SIGTERM'); } };
+  return { promise: promise.finally(clean), kill: () => { if (p && p.exitCode === null) p.kill('SIGTERM'); } };
 }
+/** Folder of a project, or the common library: what {{project_dir}} means in a check. */
+const projectDirOf = (project) => project ? path.join(PROJECTS_DIR, project) : LIB_DIR;
 /* ---------------- live agent output ---------------- */
 const clip = (t, n) => { t = String(t == null ? '' : t).replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
 /** One-line summary of a tool call (Bash command, file path, pattern…). */
@@ -680,11 +693,11 @@ async function main() {
           if (a.startsWith('c') || a.startsWith('n')) return { approved: false, notes: await ask(c.cy('What needs to change? ')) };
           return { approved: true, notes: await ask(c.dim('Comment (optional): ')) };
         },
-        exec: async ({ command, timeout, log }) => {
+        exec: async ({ command, timeout, log, run: current }) => {
           const cwd = path.resolve(flags.cwd || '.');
           console.log(`\n${c.m('✔')} ${c.b('Check')} ${c.dim('· in ' + (path.relative(process.cwd(), cwd) || '.'))}\n  ${c.cy('$ ' + command)}`);
           const t0 = Date.now();
-          const r = await runCheckCommand(command, { cwd, timeout, onLine: (l) => { console.log(c.dim('  │ ' + clip(l, 200))); log({ kind: 'info', text: clip(l, 300) }); } }).promise;
+          const r = await runCheckCommand(command, { cwd, timeout, files: C.runFiles(current), inputs: C.inputFiles(current.inputs), projectDir: projectDirOf(flags.project), onLine: (l) => { console.log(c.dim('  │ ' + clip(l, 200))); log({ kind: 'info', text: clip(l, 300) }); } }).promise;
           console.log((r.code === 0 ? c.g('  ✔ pass') : c.r('  ✖ fail')) + c.dim(` · exit ${r.code}${r.timedOut ? ' (timed out)' : ''} · ${((Date.now() - t0) / 1000).toFixed(1)}s`));
           return r;
         },
@@ -1081,7 +1094,7 @@ function serve() {
         res.write(JSON.stringify({ type: 'log', kind: 'tool', text: '$ ' + node.command }) + '\n');
         let finished = false;
         const t0 = Date.now();
-        const job = runCheckCommand(node.command, { cwd, timeout, onLine: (l) => { if (!res.writableEnded) res.write(JSON.stringify({ type: 'log', kind: 'info', text: clip(l, 300) }) + '\n'); } });
+        const job = runCheckCommand(node.command, { cwd, timeout, files: body.files, inputs: body.inputs, projectDir: projectDirOf(body.project), onLine: (l) => { if (!res.writableEnded) res.write(JSON.stringify({ type: 'log', kind: 'info', text: clip(l, 300) }) + '\n'); } });
         res.on('close', () => { if (!finished) { job.kill(); console.log(c.y('  ⏹ cancelled by the app')); } });
         job.promise.then((r) => {
           finished = true;
