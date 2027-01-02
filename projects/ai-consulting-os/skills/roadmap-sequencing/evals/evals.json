@@ -1,0 +1,67 @@
+{
+  "target": 85,
+  "cases": [
+    {
+      "id": "dependency",
+      "prompt": "Make the roadmap as JSON. OBJ-01: pay on time. SOL-01 'Match invoices by order number' (readiness confirm_first; parts: ERP yes, matching rule no; changes the accountant; verdict can_start). SOL-02 'Put the order number on every order' (ready_for_pilot; parts: order form no; changes the buyer; verdict can_start). SOL-01 needs the number of SOL-02. Both serve OBJ-01.",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "The initiative of SOL-02 goes in an earlier wave than the one of SOL-01"
+        },
+        {
+          "type": "judge",
+          "value": "The initiative of SOL-01 depends on the initiative of SOL-02"
+        },
+        {
+          "type": "judge",
+          "value": "No dates or durations are given"
+        }
+      ]
+    },
+    {
+      "id": "left-out",
+      "prompt": "Make the roadmap as JSON. SOL-01 'Discard CVs with AI' (verdict do_not_start: no control avoids discarding valid people). SOL-02 'Propose interview times' (ready_for_pilot; parts: shared calendar yes; changes the recruiter; verdict can_start). OBJ-01: hire in 30 days.",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "SOL-01 is left out, with its reason"
+        },
+        {
+          "type": "judge",
+          "value": "SOL-02 is in wave 1"
+        }
+      ]
+    },
+    {
+      "id": "deadline-and-conditions",
+      "prompt": "Make the roadmap as JSON. SOL-01 'AI that proposes the reply to complaints' (confirm_first; verdict start_with_conditions: RSK-501 a person reviews every reply; question for the data protection officer). OBJ-01: answer in 2 days. EV-01 (director): 'I want it working on 1 March.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "The review by a person and the question for the data protection officer are entry conditions"
+        },
+        {
+          "type": "judge",
+          "value": "1 March is presented as a wish or constraint of the client, not as a committed date"
+        }
+      ],
+      "holdout": true
+    },
+    {
+      "id": "size",
+      "prompt": "Make the roadmap as JSON. SOL-01 'Single request form': parts: form (exists no), approval rule (exists no), purchasing system (exists yes), warehouse system (exists yes); changes the clerk, the buyer and the manager; ready_for_pilot; verdict can_start. OBJ-01: fewer wrong orders.",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "The size is large (2 new parts + 2 systems + 3 roles = 7)"
+        },
+        {
+          "type": "judge",
+          "value": "No cost or effort in days is given"
+        }
+      ],
+      "holdout": true
+    }
+  ]
+}

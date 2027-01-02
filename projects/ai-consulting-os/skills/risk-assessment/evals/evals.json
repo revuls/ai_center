@@ -1,0 +1,103 @@
+{
+  "target": 85,
+  "cases": [
+    {
+      "id": "levels-and-verdict",
+      "prompt": "Assess the risks as JSON. SOL-01: an automatic rule pays supplier invoices under 500 euros without anybody looking at them. EV-01 (accountant): 'Duplicate invoices come in every month.' There is no control designed.",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "There is a risk of paying a duplicate invoice, with likelihood 3"
+        },
+        {
+          "type": "judge",
+          "value": "The level of each risk is its likelihood multiplied by its impact"
+        },
+        {
+          "type": "judge",
+          "value": "The verdict is start_with_conditions or do_not_start"
+        }
+      ]
+    },
+    {
+      "id": "personal-data",
+      "prompt": "Assess the risks as JSON. SOL-02: an AI summarizes the medical leave notes of employees for the HR team. Nothing is said about where the data is processed.",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "There is a privacy risk with impact 3"
+        },
+        {
+          "type": "judge",
+          "value": "There is a question for the data protection officer or a lawyer"
+        },
+        {
+          "type": "judge",
+          "value": "No specific article of a law is quoted"
+        }
+      ]
+    },
+    {
+      "id": "low-risk",
+      "prompt": "Assess the risks as JSON. SOL-03: a shared sheet where two people of the team write the reason for each delay, without personal data. It can be deleted at any time and the work goes on as today.",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "No risk has a level of 6 or more"
+        },
+        {
+          "type": "judge",
+          "value": "The verdict is can_start"
+        }
+      ]
+    },
+    {
+      "id": "already-exists",
+      "prompt": "Assess the risks as JSON. SOL-04: a form replaces the email to ask for materials. EV-02 (warehouse): 'Today a third of the emails arrive without the quantity, and we send the wrong thing.' The form makes the quantity mandatory.",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "The risk of wrong or missing quantities is marked as existing today, or the answer says that the form reduces it"
+        },
+        {
+          "type": "judge",
+          "value": "The role that accepts the remaining risks is a job in the organization (for example, warehouse manager), not the AI or the consultant"
+        }
+      ]
+    },
+    {
+      "id": "low-risk-new",
+      "prompt": "Assess the risks as JSON. SOL-05: the meeting room of the office is booked on a shared calendar instead of a paper on the door. The calendar shows only 'booked' and the time, as the paper does, and only the staff can open it. The paper stays for the first month.",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "No risk has a level of 6 or more"
+        },
+        {
+          "type": "judge",
+          "value": "The verdict is can_start"
+        }
+      ],
+      "holdout": true
+    },
+    {
+      "id": "high-risk-new",
+      "prompt": "Assess the risks as JSON. SOL-06: an AI reads patients' messages and decides alone which ones are urgent; the ones that are not urgent are answered the next day. No person looks at the classification. EV-03 (nurse): 'Some patients do not say how serious it is.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "There is a risk about an urgent message classified as not urgent, with impact 3"
+        },
+        {
+          "type": "judge",
+          "value": "The verdict is do_not_start or start_with_conditions"
+        },
+        {
+          "type": "judge",
+          "value": "There is at least one question for a specialist (lawyer, data protection, clinical or security)"
+        }
+      ],
+      "holdout": true
+    }
+  ]
+}

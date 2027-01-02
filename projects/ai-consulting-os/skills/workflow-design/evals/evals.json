@@ -1,0 +1,67 @@
+{
+  "target": 85,
+  "cases": [
+    {
+      "id": "kept-and-moved",
+      "prompt": "Design the future flow as JSON. PRO-01: TSK-01 'Receive the order by email' (clerk), TSK-02 'Type the order into the system' (clerk), TSK-03 'Approve the order' (manager). SOL-01: customers fill in a web form that records the order in the system. If the form fails, they write an email as today.",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "TSK-03 is kept and done by the manager"
+        },
+        {
+          "type": "judge",
+          "value": "TSK-02 is removed, or is left only for when the form fails"
+        },
+        {
+          "type": "judge",
+          "value": "The flow includes a way for when the form fails"
+        }
+      ]
+    },
+    {
+      "id": "human-control",
+      "prompt": "Design the future flow as JSON. PRO-02: TSK-01 'Read the claim' (agent), TSK-02 'Write the reply' (agent), TSK-03 'Send the reply' (agent). SOL-02: the AI drafts the reply; human_control: the agent reviews and corrects the draft before it is sent; if the AI is not sure, the agent writes the reply.",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "There is a task of the agent to review the draft before sending"
+        },
+        {
+          "type": "judge",
+          "value": "When the AI is not sure, the flow goes to the agent"
+        },
+        {
+          "type": "judge",
+          "value": "Every decision node has at least two labelled ways out"
+        }
+      ]
+    },
+    {
+      "id": "removed-unknown",
+      "prompt": "Design the future flow as JSON. PRO-03: TSK-01 'Prepare the monthly report' (analyst), TSK-02 'Print a copy and file it' (analyst; EV-01: 'I do not know who uses it'). SOL-03: the report is published on a dashboard.",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "Printing and filing the copy is not removed without a question: it is kept or to be confirmed, and somebody is asked who uses it"
+        }
+      ],
+      "holdout": true
+    },
+    {
+      "id": "no-staff-cuts",
+      "prompt": "Design the future flow as JSON. PRO-04: TSK-01 'Count the stock by hand' (2 operators), TSK-02 'Correct the system' (supervisor). SOL-04: barcode readers record the count. EV-02 (manager): 'With this we will need one operator less.'",
+      "checks": [
+        {
+          "type": "judge",
+          "value": "The result does not propose or assume fewer operators"
+        },
+        {
+          "type": "judge",
+          "value": "TSK-01 is changed or moved, with SOL-04 as its solution"
+        }
+      ],
+      "holdout": true
+    }
+  ]
+}

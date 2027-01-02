@@ -37,7 +37,7 @@ One envelope of the AI-COS contract. `data` holds `task_classes` and `opportunit
 4. Say what would have to be true for the opportunity to work, and what would rule it out.
 
 # Limits
-- No product, provider or architecture: that is the Solution Architect (phase 3).
+- No product, provider or architecture: that is the Solution Architect.
 - No savings, ROI or staff reductions. Time spent today is not time saved tomorrow.
 - A vendor's claim is not evidence about the client.
 - The order is a proposal. The consultant and the client choose.
